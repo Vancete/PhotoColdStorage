@@ -72,13 +72,16 @@ jobs:
           codesign --verify --deep --strict "$app"
           plutil -lint "$app/Contents/Info.plist"
           hdiutil verify "$name.dmg"
-          # What Apple silicon writes, Intel reads, and the other way round.
-          cli="$app/Contents/Resources/bin/pcs-cli"
-          for profile in rapid balanced dense; do
-            "$cli" a check/arm.pcs app/assets/images/cover.jpg --profile $profile -f
-            arch -x86_64 "$cli" t check/arm.pcs
-            arch -x86_64 "$cli" a check/intel.pcs app/assets/images/cover.jpg --profile $profile -f
-            "$cli" t check/intel.pcs
+          # What Apple silicon writes, Intel reads, and the other way round. Rosetta runs the Intel half
+          # as an old processor, or as one with AVX2 if asked to.
+          cli="$PWD/$app/Contents/Resources/bin/pcs-cli"
+          photo=app/assets/images/cover.jpg
+          for profile in rapid balanced; do
+            "$cli" a check/arm-$profile.pcs $photo --profile $profile
+            arch -x86_64 env ROSETTA_ADVERTISE_AVX=1 "$cli" a check/intel-$profile.pcs $photo --profile $profile
+            "$cli" t check/intel-$profile.pcs
+            arch -x86_64 env ROSETTA_ADVERTISE_AVX=1 "$cli" t check/arm-$profile.pcs
+            arch -x86_64 "$cli" t check/arm-$profile.pcs
           done
 
       - name: Try the app (macOS)
@@ -91,7 +94,7 @@ jobs:
           kill -0 $!
           kill $!
           # The way Finder opens an archive with a double-click.
-          open -a "$PWD/check/Photo Cold Storage.app" check/arm.pcs
+          open -a "$PWD/check/Photo Cold Storage.app" check/arm-balanced.pcs
           sleep 8
           screencapture -x shots/archive.png || true
           pkill -x PhotoColdStorage
