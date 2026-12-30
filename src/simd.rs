@@ -34,7 +34,7 @@ pub trait V: Copy {
 /// a*b + c con un solo redondeo, igual que la instrucción del procesador.
 ///
 /// `f32::mul_add` llama a la biblioteca del sistema si el código no se compila para un procesador con
-/// FMA, y no todas redondean bien. El producto es exacto en f64. La suma se redondea a impar
+/// FMA, y el formato no debe depender de ella. El producto es exacto en f64. La suma se redondea a impar
 /// (Boldo y Melquiond, 2008) y así el paso final a f32 no redondea dos veces.
 #[inline(always)]
 pub fn fma(a: f32, b: f32, c: f32) -> f32 {

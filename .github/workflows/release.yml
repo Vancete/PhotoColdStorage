@@ -72,16 +72,20 @@ jobs:
           codesign --verify --deep --strict "$app"
           plutil -lint "$app/Contents/Info.plist"
           hdiutil verify "$name.dmg"
-          # What Apple silicon writes, Intel reads, and the other way round. Rosetta runs the Intel half
-          # as an old processor, or as one with AVX2 if asked to.
-          cli="$PWD/$app/Contents/Resources/bin/pcs-cli"
-          photo=app/assets/images/cover.jpg
-          for profile in rapid balanced; do
-            "$cli" a check/arm-$profile.pcs $photo --profile $profile
-            arch -x86_64 env ROSETTA_ADVERTISE_AVX=1 "$cli" a check/intel-$profile.pcs $photo --profile $profile
-            "$cli" t check/intel-$profile.pcs
-            arch -x86_64 env ROSETTA_ADVERTISE_AVX=1 "$cli" t check/arm-$profile.pcs
-            arch -x86_64 "$cli" t check/arm-$profile.pcs
+
+      # The `intel` job compares these: every computer has to write the same bytes.
+      - name: Archives to compare
+        shell: bash
+        run: |
+          cli="$PWD/dist/pcs-cli"
+          [ "$RUNNER_OS" = macOS ] && cli="$PWD/check/Photo Cold Storage.app/Contents/Resources/bin/pcs-cli"
+          mkdir cross
+          cp app/assets/images/cover.jpg cross
+          cd cross
+          TZ=UTC touch -t 202601010000 cover.jpg
+          for profile in rapid balanced dense; do
+            "$cli" a "$RUNNER_OS-$profile.pcs" cover.jpg --profile $profile
+            "$cli" t "$RUNNER_OS-$profile.pcs"
           done
 
       - name: Try the app (macOS)
@@ -94,7 +98,7 @@ jobs:
           kill -0 $!
           kill $!
           # The way Finder opens an archive with a double-click.
-          open -a "$PWD/check/Photo Cold Storage.app" check/arm-balanced.pcs
+          open -a "$PWD/check/Photo Cold Storage.app" cross/macOS-balanced.pcs
           sleep 8
           screencapture -x shots/archive.png || true
           pkill -x PhotoColdStorage
@@ -132,14 +136,72 @@ jobs:
             PhotoColdStorage-*-setup.exe
 
       - uses: actions/upload-artifact@v4
+        with:
+          name: cross-${{ matrix.name }}
+          path: cross/*.pcs
+
+      - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'macOS'
         with:
           name: shots-${{ matrix.name }}
           path: shots
           if-no-files-found: ignore
 
-  release:
+  # The Intel half of the Mac app, on a real Intel Mac. Rosetta on the runners for Apple silicon is no
+  # good for this: the same program read the same archive on some of them and failed on others, and there
+  # the system's fmaf(14, -0.693359375, 9.77755) was seen to return 19.5551 instead of 0.0705185.
+  intel:
     needs: build
+    runs-on: macos-15-intel
+    env:
+      PCS_LANG: es
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PhotoColdStorage-macos-universal
+          path: app-zip
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cross-*
+          path: cross
+          merge-multiple: true
+      - name: Read and write the same archives
+        run: |
+          ditto -x -k app-zip/*.zip check
+          cli="$PWD/check/Photo Cold Storage.app/Contents/Resources/bin/pcs-cli"
+          cp app/assets/images/cover.jpg cross
+          cd cross
+          TZ=UTC touch -t 202601010000 cover.jpg
+          for profile in rapid balanced dense; do
+            "$cli" a intel-$profile.pcs cover.jpg --profile $profile
+            cmp intel-$profile.pcs macOS-$profile.pcs
+            cmp intel-$profile.pcs Windows-$profile.pcs
+            "$cli" t macOS-$profile.pcs
+          done
+          # And as a processor without AVX2.
+          pids=()
+          for profile in rapid balanced dense; do
+            PCS_ISA=scalar "$cli" t macOS-$profile.pcs & pids+=($!)
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+      - name: Try the app
+        run: |
+          mkdir shots
+          "check/Photo Cold Storage.app/Contents/MacOS/PhotoColdStorage" "$PWD/cross/macOS-balanced.pcs" &
+          sleep 10
+          screencapture -x shots/archive.png || true
+          kill -0 $!
+          kill $!
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-macos-intel
+          path: shots
+          if-no-files-found: ignore
+
+  release:
+    needs: [build, intel]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:

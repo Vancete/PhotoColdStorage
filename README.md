@@ -75,7 +75,7 @@ It is meant for the photos you want to keep and seldom open: the trips, the wedd
 
 WinRAR leaves the same photos 1.5 % smaller.
 
-Balanced and Maximum are heavy work for the processor, and the time depends on it: an Apple M1 took about five times longer than that PC with the same photo.
+Balanced and Maximum are heavy work for the processor, and the time depends on it: with one test photo, a virtual Apple M1 on GitHub took between 3.5 and 6.5 times as long as that PC.
 Fast is quick everywhere.
 
 **It depends on the camera.** Part of the networks was trained on photos from a Fujifilm X-E5, and there they do better: a session of 130 photos went from
