@@ -57,7 +57,7 @@ def call(cli, *args, fail=False, portable=False):
                 results.append(r)
         status = proc.wait()
     if status != int(fail):
-        raise RuntimeError(f"Orden {args[0]} · salida inesperada {status}")
+        raise RuntimeError(f"Orden {args[0]} · salida inesperada {status} · {results[-1:]}")
     if fail:
         assert results[-1]["event"] == "error"
     return results
