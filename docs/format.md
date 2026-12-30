@@ -14,7 +14,7 @@ without loss, but the packing can. Each file goes through the method that suits 
 | Method | Used for |
 | --- | --- |
 | DCT + rANS ([fast.rs](../src/fast.rs)) | Large sequential JPEGs in the Fast profile. Every photo is independent. |
-| Neural ([direct.rs](../src/direct.rs), [codec.rs](../src/codec.rs)) | JPEGs whose Huffman stream can be regenerated bit by bit. Networks predict how likely each coefficient is, and a range coder stores the real one. A poor prediction costs space, never accuracy. |
+| Neural ([direct.rs](../src/direct.rs), [coef.rs](../src/coef.rs)) | JPEGs whose Huffman stream can be regenerated bit by bit. Networks predict how likely each coefficient is, and a range coder stores the real one. A poor prediction costs space, never accuracy. |
 | Lepton | Other JPEGs, many progressive ones among them. The round trip is checked before keeping the result. |
 | PCM prediction | Uncompressed sound in QuickTime and MP4 videos. The picture is stored as it is. |
 | Zstandard, or as it is | Everything else, and files over 192 MiB. |
