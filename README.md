@@ -118,7 +118,7 @@ pcs-cli x trip.pcs restored                 # extract it
 pcs-cli compare trip.pcs "Spring trip"      # check a folder against it
 ```
 
-`pcs-cli --help` has the rest. On Windows it comes with the app; on Mac it is in `Photo Cold Storage.app/Contents/MacOS`.
+`pcs-cli --help` has the rest. On Windows it comes with the app; on Mac it is in `Photo Cold Storage.app/Contents/Resources/bin`.
 
 ## To know more
 

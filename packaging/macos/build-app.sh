@@ -2,7 +2,7 @@
 # Packs the Apple silicon and Intel builds into one universal app, then a .dmg (drag to
 # Applications) and a .zip of it.
 # Usage: packaging/macos/build-app.sh <version> <output name without extension>
-# Needs both `cargo build --release --workspace --target aarch64-apple-darwin` and
+# Needs both `cargo build --release -p photocoldstorage --target aarch64-apple-darwin` and
 # `--target x86_64-apple-darwin` done first, and dist/THIRD-PARTY.txt (tools/notices.py).
 # macOS only (lipo, iconutil, codesign, hdiutil).
 set -eu
@@ -12,14 +12,14 @@ out="$2"
 work="$(mktemp -d)"
 app="$work/Photo Cold Storage.app"
 images=app/assets/images
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bin"
 
-for program in PhotoColdStorage pcs-cli; do
-  lipo -create -output "$app/Contents/MacOS/$program" \
-    "target/aarch64-apple-darwin/release/$program" \
-    "target/x86_64-apple-darwin/release/$program"
-  strip -x "$app/Contents/MacOS/$program"
-done
+lipo -create -output "$app/Contents/MacOS/PhotoColdStorage" \
+  target/aarch64-apple-darwin/release/PhotoColdStorage \
+  target/x86_64-apple-darwin/release/PhotoColdStorage
+strip -x "$app/Contents/MacOS/PhotoColdStorage"
+# The app is also the command-line program when it is called by this name.
+ln -s ../../MacOS/PhotoColdStorage "$app/Contents/Resources/bin/pcs-cli"
 sed "s/@VERSION@/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 

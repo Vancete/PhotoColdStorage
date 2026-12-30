@@ -7,7 +7,9 @@ use std::path::PathBuf;
 fn main() -> eframe::Result {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let text: Vec<_> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-    if text.first().map(String::as_str) == Some("--bridge") {
+    // En el paquete de Mac, `pcs-cli` es un enlace a este mismo programa.
+    let console = cfg!(unix) && std::env::args_os().next().is_some_and(|a| PathBuf::from(a).ends_with("pcs-cli"));
+    if console || text.first().map(String::as_str) == Some("--bridge") {
         astra::cli::main();
         return Ok(());
     }

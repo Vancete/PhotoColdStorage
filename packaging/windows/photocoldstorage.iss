@@ -35,6 +35,9 @@ UninstallDisplayIcon={app}\{#Exe}
 UninstallDisplayName=Photo Cold Storage
 Compression=lzma2/max
 SolidCompression=yes
+; Both programs include the same networks (67 MB): the dictionary is large enough to store them once.
+LZMADictionarySize=131072
+LZMAUseSeparateProcess=yes
 WizardStyle=modern
 ChangesAssociations=yes
 

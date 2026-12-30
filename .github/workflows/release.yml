@@ -54,8 +54,8 @@ jobs:
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/local"
-          cargo build --release --workspace --locked --target aarch64-apple-darwin
-          cargo build --release --workspace --locked --target x86_64-apple-darwin
+          cargo build --release -p photocoldstorage --locked --target aarch64-apple-darwin
+          cargo build --release -p photocoldstorage --locked --target x86_64-apple-darwin
           python3 tools/notices.py dist/THIRD-PARTY.txt aarch64-apple-darwin x86_64-apple-darwin
 
       - name: App, dmg and zip (macOS)
@@ -68,14 +68,12 @@ jobs:
           mkdir check
           ditto -x -k "$name.zip" check
           app="check/Photo Cold Storage.app"
-          for program in PhotoColdStorage pcs-cli; do
-            lipo -archs "$app/Contents/MacOS/$program" | grep x86_64 | grep arm64
-          done
+          lipo -archs "$app/Contents/MacOS/PhotoColdStorage" | grep x86_64 | grep arm64
           codesign --verify --deep --strict "$app"
           plutil -lint "$app/Contents/Info.plist"
           hdiutil verify "$name.dmg"
           # What Apple silicon writes, Intel reads, and the other way round.
-          cli="$app/Contents/MacOS/pcs-cli"
+          cli="$app/Contents/Resources/bin/pcs-cli"
           for profile in rapid balanced dense; do
             "$cli" a check/arm.pcs app/assets/images/cover.jpg --profile $profile -f
             arch -x86_64 "$cli" t check/arm.pcs
