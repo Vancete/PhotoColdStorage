@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="{{idioma}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>{{nombre}} · Photo Cold Storage</title>
+<style>
+:root { color-scheme: dark; --bg: #131619; --sub: #a7b3bb; --card: #1d2125; --line: #363f45; --accent: #3fb8d6 }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: #f5f6f7; font: 14px/1.5 "Segoe UI", system-ui, sans-serif }
+header, main, footer { padding-inline: clamp(18px, 4vw, 72px); max-width: 1920px; margin: auto }
+header, .brand, .tools, .row { display: flex; align-items: center; gap: 12px }
+header { justify-content: space-between; padding-block: 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap }
+.brand { flex-wrap: wrap; font-size: 20px; font-weight: 600 }
+.brand small { font-size: 13px; font-weight: 400; color: var(--sub); margin-left: 10px; padding-left: 18px; border-left: 1px solid var(--line) }
+h1 { margin: 32px 0 0; font-size: clamp(23px, 3vw, 33px); font-weight: 600; overflow-wrap: anywhere }
+h2 { margin: 30px 0 12px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere }
+h2:empty { margin: 24px 0 0 }
+p, footer, span { color: var(--sub) }
+p { margin: 4px 0 0 }
+footer { margin-top: 40px; padding-block: 20px 36px; border-top: 1px solid var(--line) }
+.tools { flex-wrap: wrap; flex-direction: row-reverse }
+input, button { background: var(--card); color: inherit; border: 1px solid var(--line); padding: 9px 13px; border-radius: 9px; font: inherit }
+input { width: min(320px, 86vw) }
+input:focus-visible, button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+button, .preview { cursor: pointer }
+section { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(204px, 41vw), 1fr)); gap: 14px }
+figure { margin: 0; min-width: 0; background: var(--card); padding: 6px; border-radius: 10px; border: 1px solid transparent }
+figure.preview:hover, button:hover { border-color: var(--accent) }
+figure img, i { display: grid; place-items: center; width: 100%; aspect-ratio: 3/2; object-fit: cover; background: #101113; border-radius: 6px }
+i { color: var(--sub); font-style: normal; font-size: 18px; text-transform: uppercase; overflow: hidden }
+figcaption { margin: 7px 4px 3px }
+b { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere }
+span { font-size: 12px; font-variant-numeric: tabular-nums }
+dialog { background: var(--bg); color: inherit; width: min(800px, 94vw); border-radius: 16px; padding: 18px; border: 1px solid var(--line) }
+dialog::backdrop { background: #040607dd }
+dialog img { display: block; width: 100%; height: min(55vh, 550px); object-fit: contain; margin: 14px 0; background: #0c0e0f; border-radius: 8px }
+#caption { overflow-wrap: anywhere; font-weight: 600 }
+.row { justify-content: space-between }
+[hidden] { display: none }
+</style>
+</head>
+<body>
+<header>
+<div class="brand">
+<img width="32" height="32" alt="" src="data:image/png;base64,{{icono}}">
+Photo Cold Storage <small>{{t1}}</small>
+</div>
+<div class="tools" hidden><input type="search" aria-label="{{t2}}" placeholder="{{t2}}"><span id="matches" aria-live="polite"></span></div>
+</header>
+<main>
+<h1>{{nombre}}</h1>
+<p>{{resumen}}</p>
+<p id="empty" hidden>{{t3}}</p>
+{{fotos}}
+</main>
+<footer>{{t4}}</footer>
+<dialog aria-labelledby="caption">
+<div class="row"><div id="caption"></div><button id="close" aria-label="{{t5}}" autofocus>✕</button></div>
+<img id="photo" alt="">
+<div class="row"><button id="prev" aria-label="{{t6}}">←</button><span id="position"></span><button id="next" aria-label="{{t7}}">→</button></div>
+</dialog>
+<script>
+'use strict';
+const T = {{textos}}, lang = document.documentElement.lang;
+const $ = s => document.querySelector(s);
+const groups = [...document.querySelectorAll('section')];
+const normalize = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const entries = [...document.querySelectorAll('figure')].map(card => {
+  const name = card.querySelector('b').textContent;
+  const dir = card.parentNode.previousElementSibling.textContent;
+  const path = dir ? dir + '/' + name : name;
+  const date = card.querySelector('span');
+  date.textContent = new Date(Number(date.dataset.t)).toLocaleString(lang, {dateStyle:'medium',timeStyle:'short'}) + ' · ' + (lang === 'en' ? date.textContent : date.textContent.replace('.', ','));
+  return {card, path, key:normalize(path), img:card.querySelector('img')};
+});
+let list = [], current = 0;
+function filter() {
+  const terms = normalize($('input').value).split(/\s+/);
+  const hits = entries.filter(row => {
+    row.card.hidden = !terms.every(t => row.key.includes(t));
+    return !row.card.hidden;
+  });
+  for (const section of groups) {
+    section.previousElementSibling.hidden = section.hidden = !section.querySelector('figure:not([hidden])');
+  }
+  $('#empty').hidden = hits.length !== 0;
+  $('#matches').textContent = `${hits.length} ${T.of} ${entries.length}`;
+  list = hits.filter(r => r.img);
+}
+$('.tools').hidden = false;
+$('input').addEventListener('input', filter);
+filter();
+const modal = $('dialog');
+function show(n) {
+  if (!list.length) return;
+  current = (n + list.length) % list.length;
+  const row = list[current];
+  $('#photo').src = row.img.src;
+  $('#caption').textContent = row.path;
+  $('#position').textContent = `${current + 1} ${T.of} ${list.length} · ${T.thumb}`;
+  if (!modal.open) modal.showModal();
+}
+if (modal.showModal) for (const row of entries.filter(r => r.img)) {
+  const c = row.card;
+  c.className = 'preview';
+  c.tabIndex = 0;
+  c.setAttribute('role','button');
+  c.setAttribute('aria-label',T.view + ' ' + row.path);
+  c.onclick = () => show(list.indexOf(row));
+  c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); c.click(); } };
+}
+$('#prev').onclick = () => show(current - 1);
+$('#next').onclick = () => show(current + 1);
+$('#close').onclick = () => modal.close();
+modal.onkeydown = e => {
+  if (e.key === 'ArrowLeft') show(current - 1);
+  if (e.key === 'ArrowRight') show(current + 1);
+};
+</script>
+</body>
+</html>

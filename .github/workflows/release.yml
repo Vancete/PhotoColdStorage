@@ -1,0 +1,153 @@
+# Builds Photo Cold Storage for Windows and macOS and publishes a GitHub release when a `v*` tag is pushed.
+# Run it by hand (Actions › Release › Run workflow) to only build and download the artifacts.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x86_64
+          # Builds for Apple silicon and Intel, joined into one universal app.
+          - os: macos-latest
+            name: macos-universal
+    runs-on: ${{ matrix.os }}
+    env:
+      PCS_LANG: es
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pillow
+
+      - name: The tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml && grep -qx "version = \"${GITHUB_REF_NAME#v}\"" app/Cargo.toml
+
+      - name: Test and build (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./build.ps1 -Tests
+
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        run: cargo test --workspace --locked
+
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/local"
+          cargo build --release --workspace --locked --target aarch64-apple-darwin
+          cargo build --release --workspace --locked --target x86_64-apple-darwin
+          python3 tools/notices.py dist/THIRD-PARTY.txt aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: App, dmg and zip (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          name="PhotoColdStorage-${{ github.ref_name }}-${{ matrix.name }}"
+          version="$(grep -m 1 '^version = ' Cargo.toml | cut -d '"' -f 2)"
+          sh packaging/macos/build-app.sh "$version" "$name"
+          # Both architectures, signed, and the disk image is sound.
+          mkdir check
+          ditto -x -k "$name.zip" check
+          app="check/Photo Cold Storage.app"
+          for program in PhotoColdStorage pcs-cli; do
+            lipo -archs "$app/Contents/MacOS/$program" | grep x86_64 | grep arm64
+          done
+          codesign --verify --deep --strict "$app"
+          plutil -lint "$app/Contents/Info.plist"
+          hdiutil verify "$name.dmg"
+          # What Apple silicon writes, Intel reads, and the other way round.
+          cli="$app/Contents/MacOS/pcs-cli"
+          for profile in rapid balanced dense; do
+            "$cli" a check/arm.pcs app/assets/images/cover.jpg --profile $profile -f
+            arch -x86_64 "$cli" t check/arm.pcs
+            arch -x86_64 "$cli" a check/intel.pcs app/assets/images/cover.jpg --profile $profile -f
+            "$cli" t check/intel.pcs
+          done
+
+      - name: Try the app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir shots
+          "check/Photo Cold Storage.app/Contents/MacOS/PhotoColdStorage" "$PWD/docs/images" &
+          sleep 8
+          screencapture -x shots/folder.png || true
+          kill -0 $!
+          kill $!
+          # The way Finder opens an archive with a double-click.
+          open -a "$PWD/check/Photo Cold Storage.app" check/arm.pcs
+          sleep 8
+          screencapture -x shots/archive.png || true
+          pkill -x PhotoColdStorage
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = "PhotoColdStorage-${{ github.ref_name }}-${{ matrix.name }}"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item dist/PhotoColdStorage.exe, dist/pcs-cli.exe, dist/THIRD-PARTY.txt, README.md, LICENSE, NOTICE $dir
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$version" "/DOutputName=PhotoColdStorage-${{ github.ref_name }}-${{ matrix.name }}-setup" packaging\windows\photocoldstorage.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Move-Item dist\*-setup.exe .
+
+      - name: Try the installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/windows/check-setup.ps1 (Get-Item *-setup.exe).FullName
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhotoColdStorage-${{ matrix.name }}
+          path: |
+            PhotoColdStorage-*.zip
+            PhotoColdStorage-*.dmg
+            PhotoColdStorage-*-setup.exe
+
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'macOS'
+        with:
+          name: shots-${{ matrix.name }}
+          path: shots
+          if-no-files-found: ignore
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: PhotoColdStorage-*
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

@@ -1,0 +1,14 @@
+Photo Cold Storage
+Copyright 2026 Vancete
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The repository also contains work by others, under their own terms:
+
+- The Inter typeface, SIL Open Font License 1.1: app/assets/fonts/OFL-Inter.txt
+- Lucide icons, ISC License: app/assets/icons/LICENSE-lucide.txt
+- The photo on the home screen, from Unsplash (photo-1516707398120-f2d6daf72416), Unsplash License
+- The photos in the pictures of the README, from Wikimedia Commons: docs/images/CREDITS.md
+
+The programs that are released include the third-party software listed, with its
+licences, in the THIRD-PARTY.txt that comes with them.

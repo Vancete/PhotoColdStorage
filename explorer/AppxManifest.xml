@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+         xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+         xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap com desktop4 desktop5 rescap">
+  <Identity Name="PhotoColdStorage.Explorer" Version="1.0.2.0" ProcessorArchitecture="x64"
+            Publisher="CN=Photo Cold Storage, OID.2.25.311729368913984317654407730594956997722=1"/>
+  <Properties>
+    <DisplayName>Photo Cold Storage · Explorer</DisplayName>
+    <PublisherDisplayName>Photo Cold Storage</PublisherDisplayName>
+    <Logo>Logo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Resources><Resource Language="en-US"/></Resources>
+  <Applications>
+    <Application Id="Explorer" Executable="Launcher.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements AppListEntry="none" DisplayName="Photo Cold Storage" Description="Photo Cold Storage context menu" BackgroundColor="transparent" Square150x150Logo="Logo.png" Square44x44Logo="Logo.png"/>
+      <Extensions>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="Photo Cold Storage">
+              <com:Class Id="1b57cab6-cb17-4c2e-8588-850b7f4da317" Path="ExplorerCommand.dll" ThreadingModel="STA"/>
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type="Directory"><desktop5:Verb Id="CompressFolder" Clsid="1b57cab6-cb17-4c2e-8588-850b7f4da317"/></desktop5:ItemType>
+            <desktop5:ItemType Type="*"><desktop5:Verb Id="PhotoColdStorage" Clsid="1b57cab6-cb17-4c2e-8588-850b7f4da317"/></desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+</Package>

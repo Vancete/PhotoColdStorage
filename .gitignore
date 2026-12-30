@@ -1,0 +1,12 @@
+/target/
+/work/
+/dist/
+__pycache__/
+*.tmp
+*.user
+*.astra
+*.pcs
+*.rar
+*.pt
+*.coef
+*.tensors
