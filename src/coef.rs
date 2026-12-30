@@ -8,7 +8,7 @@ use crate::ac::Coder;
 use crate::job::Pulse;
 use crate::jpeg::ZIGZAG;
 use crate::nn::{Net, Work, K};
-use crate::simd::{self, asinh64, ln64, vexp, vsigmoid, Isa, V};
+use crate::simd::{self, asinh64, fma, ln64, vexp, vsigmoid, Isa, V};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub struct Plane {
@@ -83,13 +83,13 @@ fn fln(x: f32) -> f32 {
         -2.499_999_4e-1,
         3.333_333e-1,
     ] {
-        y = y.mul_add(m, c);
+        y = fma(y, m, c);
     }
     let y = y * m * z;
     let e = e as f32;
-    let y = e.mul_add(-2.121_944_4e-4, y);
-    let y = z.mul_add(-0.5, y);
-    e.mul_add(0.693_359_4, m + y)
+    let y = fma(e, -2.121_944_4e-4, y);
+    let y = fma(z, -0.5, y);
+    fma(e, 0.693_359_4, m + y)
 }
 
 #[inline(always)]

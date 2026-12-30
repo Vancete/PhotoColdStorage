@@ -1,7 +1,7 @@
 //! Productos de matrices con entradas de 8 bits sin signo y pesos de 8 bits
 //! con signo. Los acumuladores de 32 bits son exactos, por lo que todas las
 //! rutas (AVX-512 VNNI, AVX2, NEON y escalar) entregan los mismos enteros.
-use crate::simd::Isa;
+use crate::simd::{fma, Isa};
 
 /// Salidas por panel en las capas anchas.
 const WIDE: usize = 64;
@@ -167,7 +167,7 @@ impl Dense8 {
                             + (a[2] * i32::from(m[2]) + a[3] * i32::from(m[3]));
                     }
                 }
-                finish(self, &acc[..panel], r, p * panel, &mut out);
+                finish::<false>(self, &acc[..panel], r, p * panel, &mut out);
             }
         }
     }
@@ -231,7 +231,7 @@ impl Running {
                 }
                 let scale = unit[o] * gain[p * no + o];
                 scales.push(scale);
-                shifts.push((-(zero[o] as f32)).mul_add(scale, bias[p * no + o]));
+                shifts.push(fma(-(zero[o] as f32), scale, bias[p * no + o]));
             }
         }
         let unit = unit.iter().map(|u| 1. / u).collect();
@@ -310,7 +310,7 @@ impl Running {
                         *s += (0..4).map(|i| i32::from(x[i]) * i32::from(m[i])).sum::<i32>();
                     }
                 }
-                let v = (*s as f32).mul_add(scale[o], bias[o]);
+                let v = fma(*s as f32, scale[o], bias[o]);
                 *y = v.min(255.).max(0.).round_ties_even() as u8;
             }
         }
@@ -335,16 +335,18 @@ enum Out<'a> {
 }
 
 /// Convierte las sumas de las salidas `from..from+acc.len()` del bloque `r`.
+/// `HARD`: quien la llama se compila con la instrucción FMA.
 #[inline(always)]
-fn finish(d: &Dense8, acc: &[i32], r: usize, from: usize, out: &mut Out) {
+fn finish<const HARD: bool>(d: &Dense8, acc: &[i32], r: usize, from: usize, out: &mut Out) {
     let k = acc.len();
     let (zero, scale) = (&d.zero[from..from + k], &d.scale[from..from + k]);
+    let fma = |a: f32, b: f32, c: f32| if HARD { a.mul_add(b, c) } else { fma(a, b, c) };
     match out {
         Out::Floats(y) => {
             let y = &mut y[r * d.ns + from..][..k];
             let bias = &d.bias[from..from + k];
             for j in 0..k {
-                y[j] = ((acc[j] - zero[j]) as f32).mul_add(scale[j], bias[j]);
+                y[j] = fma((acc[j] - zero[j]) as f32, scale[j], bias[j]);
             }
         }
         Out::Bytes { bias, side, y, ys } => {
@@ -353,12 +355,12 @@ fn finish(d: &Dense8, acc: &[i32], r: usize, from: usize, out: &mut Out) {
             let mut v = [0f32; WIDE];
             let v = &mut v[..k];
             for j in 0..k {
-                v[j] = ((acc[j] - zero[j]) as f32).mul_add(scale[j], bias[j]);
+                v[j] = fma((acc[j] - zero[j]) as f32, scale[j], bias[j]);
             }
             if let Some((a, g)) = side {
                 let (a, g) = (&a[r * d.ns + from..][..k], &g[from..from + k]);
                 for j in 0..k {
-                    v[j] = a[j].mul_add(g[j], v[j]);
+                    v[j] = fma(a[j], g[j], v[j]);
                 }
             }
             for j in 0..k {
@@ -430,7 +432,7 @@ mod arm {
                     1
                 };
                 for i in 0..rows {
-                    finish(d, &acc[i * 16..i * 16 + 16], r + i, part * 16, &mut out);
+                    finish::<true>(d, &acc[i * 16..i * 16 + 16], r + i, part * 16, &mut out);
                 }
                 r += rows;
             }
@@ -696,7 +698,7 @@ mod native {
                         let rows = if n - r >= 4 { 4 } else { 1 };
                         kernel(d, rows, x.as_ptr().add(r * xs), xs, w, panel * 4, acc.as_mut_ptr());
                         for i in 0..rows {
-                            finish(d, &acc[i * 16..i * 16 + 16], r + i, part * 16, &mut out);
+                            finish::<true>(d, &acc[i * 16..i * 16 + 16], r + i, part * 16, &mut out);
                         }
                         r += rows;
                     }

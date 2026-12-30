@@ -31,6 +31,27 @@ pub trait V: Copy {
     }
 }
 
+/// a*b + c con un solo redondeo, igual que la instrucción del procesador.
+///
+/// `f32::mul_add` llama a la biblioteca del sistema si el código no se compila para un procesador con
+/// FMA, y no todas redondean bien. El producto es exacto en f64. La suma se redondea a impar
+/// (Boldo y Melquiond, 2008) y así el paso final a f32 no redondea dos veces.
+#[inline(always)]
+pub fn fma(a: f32, b: f32, c: f32) -> f32 {
+    if cfg!(any(target_feature = "fma", target_arch = "aarch64")) {
+        return a.mul_add(b, c);
+    }
+    let (p, c) = (f64::from(a) * f64::from(b), f64::from(c));
+    let s = p + c;
+    let t = s - p;
+    let lost = (p - (s - t)) + (c - t);
+    let bits = s.to_bits();
+    // Un paso hacia el lado de lo perdido, solo si la mantisa es par.
+    let step = u64::from(lost.abs() > 0.0) & !bits & 1;
+    let outward = (lost > 0.0) == (s > 0.0);
+    f64::from_bits(if outward { bits + step } else { bits - step }) as f32
+}
+
 impl V for f32 {
     const N: usize = 1;
     #[inline(always)]
@@ -63,7 +84,7 @@ impl V for f32 {
     }
     #[inline(always)]
     unsafe fn fma(self, b: f32, c: f32) -> f32 {
-        self.mul_add(b, c)
+        fma(self, b, c)
     }
     // Semantica de MINPS/MAXPS (devuelve b si no hay orden estricto).
     #[inline(always)]
@@ -620,6 +641,56 @@ dispatch!(residual,residual_g,(x:&mut[f32],h:&[f32],e:&[f32]));
 mod tests {
     use super::*;
 
+    /// La suma con un solo redondeo coincide con la del procesador, también en los empates.
+    #[test]
+    fn soft_fma() {
+        let hard = |a: f32, b: f32, c: f32| -> f32 {
+            #[cfg(target_arch = "x86_64")]
+            {
+                #[target_feature(enable = "fma")]
+                fn one(a: f32, b: f32, c: f32) -> f32 {
+                    a.mul_add(b, c)
+                }
+                if is_x86_feature_detected!("fma") {
+                    return unsafe { one(a, b, c) };
+                }
+            }
+            // Sin instrucción, por enteros: válido para los exponentes de esta prueba.
+            if [a, b, c].iter().any(|x| !x.is_finite()) || cfg!(target_arch = "aarch64") {
+                return a.mul_add(b, c);
+            }
+            fma(a, b, c)
+        };
+        let mut n = 0x9e37_79b9_7f4a_7c15u64;
+        let mut rnd = || {
+            n ^= n << 13;
+            n ^= n >> 7;
+            n ^= n << 17;
+            (n >> 16) as u32
+        };
+        for i in 0..4_000_000 {
+            let (mut a, mut b, mut c) = (f32::from_bits(rnd()), f32::from_bits(rnd()), f32::from_bits(rnd()));
+            if i % 4 > 0 {
+                // Valores parecidos entre sí, y con pocos bits para que abunden los empates.
+                let mut near = |bits: u32| {
+                    let r = rnd();
+                    let mantissa = (r & 0x7f_ffff) >> bits << bits;
+                    f32::from_bits((r & 0x8000_0000) | ((100 + (r >> 23 & 31)) << 23) | mantissa)
+                };
+                (a, b, c) = (near(i % 13), near(i % 7), near(0));
+                if i % 4 == 2 {
+                    c = -a * b * (1.0 + (i % 5) as f32 * f32::EPSILON);
+                }
+            }
+            let (x, y) = (fma(a, b, c), hard(a, b, c));
+            assert!(x.to_bits() == y.to_bits() || x.is_nan() && y.is_nan(), "{a:e} {b:e} {c:e}: {x:e} {y:e}");
+        }
+        // 4097² cae justo entre dos f32: lo decide un sumando que ya no cabe en f64.
+        for (tiny, r) in [(-1f32, 16_785_408.), (0., 16_785_408.), (1., 16_785_410.)] {
+            assert_eq!(fma(4097., 4097., tiny * 2f32.powi(-60)), r);
+            assert_eq!(fma(-4097., 4097., -tiny * 2f32.powi(-60)), -r);
+        }
+    }
     #[test]
     fn head_matches_full_gemm_and_separate_passes() {
         let mut state = 1u32;
