@@ -24,9 +24,11 @@ mod fixed;
 #[cfg(test)]
 mod golden;
 mod int8;
+pub mod light;
 mod mixture;
 mod mpf;
 mod range;
+pub mod rapid;
 pub mod requant;
 mod simd;
 mod stream;

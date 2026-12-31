@@ -530,7 +530,9 @@ impl App {
     }
     pub fn compare(&mut self, ctx: &Context, photo: Arc<Photo>) {
         let Some(path) = photo.path.clone().filter(|_| !self.busy()) else { return };
-        let r = json!({ "op": "sample", "archive": path });
+        // La copia de muestra es la que daría el perfil elegido.
+        let profile = self.collection.as_ref().map_or("balanced", |c| c.profile.as_str());
+        let r = json!({ "op": "sample", "archive": path, "profile": profile });
         self.begin(ctx, Job::new(Kind::Sample(photo), CMP_TITLE.s(), CMP_STEP.s(), false), Some(r));
     }
     pub fn full_photo(&mut self, ctx: &Context, photo: Arc<Photo>) {

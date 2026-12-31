@@ -5,7 +5,7 @@ use crate::coef::{Fingerprint, Link, Plane};
 use crate::job::Pulse;
 use crate::simd::{detect, Isa};
 use crate::stream::{Sink, Source, Stream};
-use crate::{ac, bytes, coef, direct, fast, pcm, requant};
+use crate::{ac, bytes, coef, direct, fast, pcm, rapid, requant};
 use std::sync::atomic::AtomicUsize;
 
 fn mark(b: &[u8]) -> String {
@@ -90,6 +90,11 @@ fn everything_else() {
         assert!(fast::decompress(&packed).unwrap() == jpeg);
         add(&format!("{name}, rápida"), &packed);
         add(&format!("{name}, recodificado"), &requant::convert(&jpeg).unwrap_or_default());
+        // El 97 usa la red de las copias y el 100, la de los originales finos.
+        let packed = rapid::compress(&jpeg, 0).unwrap().0;
+        assert!(rapid::decompress(&packed, 3).unwrap() == jpeg);
+        add(&format!("{name}, red ligera"), &packed);
+        add(&format!("{name}, recodificado para Rápida"), &requant::convert_thrifty(&jpeg).unwrap_or_default());
     }
     let mut text = b"una y otra vez ".repeat(900);
     text.extend((0..20_000).map(|i| (rnd(&mut s) as u8 & 15) * (i as u8 & 3)));
@@ -127,9 +132,13 @@ fn everything_else() {
             ("jpeg", "2d6ae1655793793d"),
             ("jpeg, rápida", "769a59a51152e6e8"),
             ("jpeg, recodificado", "3f7316af0bdbcbf0"),
+            ("jpeg, red ligera", "af2bd4f9c27d0dd2"),
+            ("jpeg, recodificado para Rápida", "3f7316af0bdbcbf0"),
             ("jpeg 100", "2021da538442abdb"),
             ("jpeg 100, rápida", "cff2cf9503993404"),
             ("jpeg 100, recodificado", "1ede8b7d130b5635"),
+            ("jpeg 100, red ligera", "6409afd1970c3593"),
+            ("jpeg 100, recodificado para Rápida", "01a566a2fd1fa84e"),
             ("bytes", "11af157d5ef31405"),
             ("sonido", "768a51677e40bf9c"),
             ("miniaturas", "05a74c0ad8a407dc"),

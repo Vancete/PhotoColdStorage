@@ -27,6 +27,15 @@ struct Analyses {
     reduced: Mutex<HashMap<Key, Arc<std::sync::OnceLock<Option<Key>>>>>,
 }
 
+/// Las copias de Rápida reparten el mismo error de forma que ocupen menos con su red.
+fn recode(b: &[u8], lineup: &Lineup) -> Option<Vec<u8>> {
+    if lineup.nets.is_empty() {
+        crate::requant::convert_thrifty(b)
+    } else {
+        crate::requant::convert(b)
+    }
+}
+
 fn inspect(p: &Path, job: &Job, lineup: &Lineup, isa: Isa, q95: bool, analyses: &Analyses) -> Res<Scan> {
     let f = File::open(p).map_err(|e| format!("{} · {e}", p.display()))?;
     let md = f.metadata().map_err(|e| e.to_string())?;
@@ -46,7 +55,7 @@ fn inspect(p: &Path, job: &Job, lineup: &Lineup, isa: Isa, q95: bool, analyses: 
         let mut fresh = false;
         reduced = *cell.get_or_init(|| {
             fresh = true;
-            let new = crate::requant::convert(&b).filter(|x| x.len() < b.len())?;
+            let new = recode(&b, lineup).filter(|x| x.len() < b.len())?;
             b = new;
             Some((b.len() as u64, hash(&b)))
         });
@@ -80,7 +89,7 @@ fn inspect(p: &Path, job: &Job, lineup: &Lineup, isa: Isa, q95: bool, analyses: 
             // día. Una foto editada puede conservar la etiqueta de cámara.
             let steps = tables(f);
             let class = match steps {
-                Tables::Even => 2,
+                Tables::Even | Tables::Thrifty => 2,
                 Tables::Standard95 => 1,
                 Tables::Other => usize::from(source.is_some()),
             };
@@ -89,6 +98,8 @@ fn inspect(p: &Path, job: &Job, lineup: &Lineup, isa: Isa, q95: bool, analyses: 
                 && f.height == 5152
                 && f.comps.iter().map(|c| (c.h, c.v)).eq([(2, 1), (1, 1), (1, 1)])
                 && (original_steps || steps == Tables::Standard95)
+                // Las copias de Rápida no tienen red propia.
+                && steps != Tables::Thrifty
                 // No basta con encontrar una palabra en un comentario. Los JPEG
                 // de muy baja actividad también necesitan la prueba de coste.
                 && matches!(exif.as_ref().and_then(|e| e.camera.as_deref()), Some("FUJIFILM X-E5" | "X-E5"))
@@ -126,13 +137,25 @@ struct Written {
 type Encoded = (Vec<u8>, Option<Vec<u8>>, Option<Kind>);
 
 fn independent_block(b: Vec<u8>, mini: usize, pcm: bool) -> Encoded {
-    if let Some((d, thumb)) = crate::fast::candidate(&b, mini) {
-        (d, thumb, Some(Kind::Dct))
-    } else {
-        let thumb = if mini > 0 { mini::from_bytes(&b, mini) } else { None };
-        let (kind, d) = fallback::encode(b, pcm);
-        (d, thumb, Some(kind))
-    }
+    let light = if pcm { None } else { crate::rapid::compress(&b, mini) };
+    // Lo normal es quedarse muy por debajo. Si no, puede ganar alguno de los métodos sin red, como en las
+    // capturas de pantalla. El primero apenas tarda y se prueba antes.
+    let below = |n: usize, d: usize| light.as_ref().is_some_and(|l| l.0.len() < b.len() / d * n);
+    let dct = if below(7, 9) { None } else { crate::fast::candidate(&b, mini) };
+    let (d, thumb, kind) = match (dct, light) {
+        (None, Some((d, thumb))) if d.len() < b.len() / 5 * 4 => return (d, thumb, Some(Kind::Light)),
+        (Some((d, _)), Some((l, thumb))) if l.len() < d.len() => (l, thumb, Kind::Light),
+        (Some((d, thumb)), _) => (d, thumb, Kind::Dct),
+        (None, light) => {
+            let thumb = if mini > 0 { mini::from_bytes(&b, mini) } else { None };
+            let (kind, d) = fallback::encode(b, pcm);
+            match light.filter(|l| l.0.len() < d.len()) {
+                Some((d, thumb)) => (d, thumb, Kind::Light),
+                None => (d, thumb, kind),
+            }
+        }
+    };
+    (d, thumb, Some(kind))
 }
 
 /// Datos y miniatura. Si la foto no ahorra espacio, bloques ya procesados.
@@ -349,7 +372,7 @@ pub(super) fn pack(
                         let cached = copies.lock().unwrap().remove(&(e.size, e.hash));
                         match cached {
                             Some(c) => c.into_vec(),
-                            None => crate::requant::convert(&source).ok_or_else(changed)?,
+                            None => recode(&source, &lineup).ok_or_else(changed)?,
                         }
                     } else {
                         bounded_read(f, e.size)?
@@ -496,7 +519,7 @@ pub(super) fn pack(
     })
 }
 
-fn is_jpg(p: &Path) -> bool {
+pub(super) fn is_jpg(p: &Path) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|s| matches!(s.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "jpe" | "jfif"))

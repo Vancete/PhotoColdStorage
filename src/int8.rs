@@ -177,8 +177,9 @@ impl Dense8 {
 /// entera y cada grupo le aplica después su propia escala y su sesgo.
 pub struct Running {
     pub no: usize,
-    quads: usize,
-    /// Entradas de un paso, en grupos de cuatro bytes.
+    /// Cuartetos de entradas de cada paso y lugar de sus pesos.
+    steps: Vec<(usize, usize)>,
+    /// Bytes por bloque de las entradas del paso más ancho.
     pub width: usize,
     /// Pesos por paso, en paneles: [paso][salida / 64][cuarteto][64][4]
     store: Vec<i8>,
@@ -198,32 +199,56 @@ impl Running {
     /// `w[p][o][i]` son los pesos del paso p+1. El primero no tiene entradas.
     /// `gain` y `bias` tienen una fila por paso y `unit` es el valor real de una unidad de la suma.
     pub fn new(no: usize, from: &[Input], w: &[f32], unit: &[f32], gain: &[f32], bias: &[f32]) -> Option<Running> {
-        let (ni, steps) = (from.len(), gain.len() / no.max(1));
-        let shaped = no > 0 && no.is_multiple_of(WIDE) && ni > 0 && steps > 0 && unit.len() == no;
-        if !shaped || gain.len() != steps * no || bias.len() != gain.len() || w.len() != (steps - 1) * no * ni {
+        Self::varied(no, &vec![from; (gain.len() / no.max(1)).checked_sub(1)?], w, unit, gain, bias)
+    }
+
+    /// Igual, con las entradas propias de cada paso a partir del segundo.
+    pub fn varied(
+        no: usize,
+        from: &[&[Input]],
+        w: &[f32],
+        unit: &[f32],
+        gain: &[f32],
+        bias: &[f32],
+    ) -> Option<Running> {
+        let (steps, total) = (gain.len() / no.max(1), from.iter().map(|f| f.len()).sum::<usize>());
+        let shaped = no > 0 && no.is_multiple_of(WIDE) && steps > 0 && from.len() == steps - 1 && unit.len() == no;
+        if !shaped || from.iter().any(|f| f.is_empty()) || gain.len() != steps * no || bias.len() != gain.len() {
             return None;
         }
-        if ni * steps > 4096 || w.iter().any(|x| x.abs() > 127. || x.fract() != 0.) {
+        if w.len() != total * no || total > 4096 || w.iter().any(|x| x.abs() > 127. || x.fract() != 0.) {
             return None;
         }
         if !unit.iter().all(|u| *u > 0. && u.is_normal() && (1. / u).is_normal()) {
             return None;
         }
-        let quads = ni.div_ceil(4);
-        let mut store = vec![0i8; steps * quads * 4 * no + 63];
+        let mut place = vec![(0, 0)];
+        let mut size = 0;
+        for f in from {
+            place.push((f.len().div_ceil(4), size));
+            size += f.len().div_ceil(4) * 4 * no;
+        }
+        let mut store = vec![0i8; size + 63];
         let start = store.as_ptr().align_offset(64);
         let mut zero = vec![0i32; no];
         let (mut scales, mut shifts) = (vec![], vec![]);
         let mut narrow = true;
+        let mut rest = w;
+        #[cfg(target_arch = "aarch64")]
+        let mut half = vec![0; no];
         for p in 0..steps {
             for o in 0..no {
                 if p > 0 {
-                    let w = &w[((p - 1) * no + o) * ni..][..ni];
+                    let (from, (quads, offset)) = (from[p - 1], place[p]);
+                    let (w, after) = rest.split_at(from.len());
+                    rest = after;
                     for (i, &v) in w.iter().enumerate() {
-                        let at = ((p * no + o / WIDE * WIDE) * quads + i / 4 * WIDE + o % WIDE) * 4 + i % 4;
+                        let at = offset + (o / WIDE * WIDE * quads + i / 4 * WIDE + o % WIDE) * 4 + i % 4;
                         store[start + at] = v as i8;
                         zero[o] += v as i32 * i32::from(from[i].0);
                     }
+                    #[cfg(target_arch = "aarch64")]
+                    half.push(w.iter().map(|w| *w as i32 * 128).sum());
                     narrow &= w.chunks(2).zip(from.chunks(2)).all(|(w, x)| {
                         let sum = |f: fn(f32) -> f32| w.iter().zip(x).map(|(&w, x)| f(w) * f32::from(x.1)).sum::<f32>();
                         sum(|w| w.max(0.)) <= 32767. && sum(|w| w.min(0.)) >= -32768.
@@ -235,16 +260,12 @@ impl Running {
             }
         }
         let unit = unit.iter().map(|u| 1. / u).collect();
-        #[cfg(target_arch = "aarch64")]
-        let half = std::iter::repeat_n(0, no)
-            .chain(w.chunks_exact(ni).map(|w| w.iter().map(|w| *w as i32 * 128).sum()))
-            .collect();
         Some(Running {
             #[cfg(target_arch = "aarch64")]
             half,
             no,
-            quads,
-            width: quads * 4,
+            width: place.iter().map(|p| p.0 * 4).max().unwrap_or(0),
+            steps: place,
             store,
             start,
             scale: scales,
@@ -275,7 +296,8 @@ impl Running {
     #[allow(clippy::manual_clamp)]
     pub fn step(&self, isa: Isa, p: usize, n: usize, x: &[u8], acc: &mut [i32], y: &mut [u8]) {
         let no = self.no;
-        assert!((p + 1) * no <= self.scale.len() && x.len() >= n * self.width);
+        let (quads, offset) = self.steps[p];
+        assert!((p + 1) * no <= self.scale.len() && x.len() >= n * quads * 4);
         assert!(acc.len() >= n * no && y.len() >= n * no);
         #[cfg(target_arch = "x86_64")]
         unsafe {
@@ -283,9 +305,10 @@ impl Running {
                 && std::is_x86_feature_detected!("avx512vnni")
                 && std::is_x86_feature_detected!("avx512bw")
             {
-                return match self.quads {
+                return match quads {
                     1 => native::step512::<1>(self, p, n, x, acc, y),
                     2 => native::step512::<2>(self, p, n, x, acc, y),
+                    4 => native::step512::<4>(self, p, n, x, acc, y),
                     _ => native::step512::<0>(self, p, n, x, acc, y),
                 };
             }
@@ -298,15 +321,16 @@ impl Running {
             return unsafe { arm::step(self, p, n, x, acc, y) };
         }
         let _ = isa;
-        let w = &self.store[self.start + p * no * self.width..][..no * self.width];
+        let width = quads * 4;
+        let w = &self.store[self.start + offset..][..no * width];
         let (scale, bias) = (&self.scale[p * no..][..no], &self.bias[p * no..][..no]);
         for r in 0..n {
-            let x = &x[r * self.width..][..self.width];
+            let x = &x[r * width..][..width];
             let (acc, y) = (&mut acc[r * no..][..no], &mut y[r * no..][..no]);
             for (o, (s, y)) in acc.iter_mut().zip(y).enumerate() {
                 if p > 0 {
                     for (q, x) in x.as_chunks::<4>().0.iter().enumerate() {
-                        let m = &w[(o / WIDE * WIDE * self.quads + q * WIDE + o % WIDE) * 4..][..4];
+                        let m = &w[(o / WIDE * WIDE * quads + q * WIDE + o % WIDE) * 4..][..4];
                         *s += (0..4).map(|i| i32::from(x[i]) * i32::from(m[i])).sum::<i32>();
                     }
                 }
@@ -441,8 +465,8 @@ mod arm {
 
     #[target_feature(enable = "neon,dotprod")]
     pub unsafe fn step(d: &Running, p: usize, n: usize, x: &[u8], acc: &mut [i32], y: &mut [u8]) {
-        let (quads, no) = (d.quads, d.no);
-        let w = d.store.as_ptr().add(d.start + p * no * quads * 4);
+        let ((quads, offset), no) = (d.steps[p], d.no);
+        let w = d.store.as_ptr().add(d.start + offset);
         let (scale, bias) = (d.scale.as_ptr().add(p * no), d.bias.as_ptr().add(p * no));
         let (half, high) = (d.half.as_ptr().add(p * no), vdupq_n_f32(255.));
         for r in 0..n {
@@ -583,6 +607,8 @@ mod native {
         }
     }
 
+    // Las sumas van por paneles: [salida / 64][bloque][64]. Así cada panel y sus pesos caben en la
+    // memoria más cercana mientras se recorren todos los bloques.
     #[target_feature(enable = "avx2,fma")]
     pub unsafe fn begin(d: &Running, n: usize, a: &[f32], acc: &mut [i32]) {
         let (low, high) = (_mm256_set1_ps(-LIMIT), _mm256_set1_ps(LIMIT));
@@ -591,7 +617,8 @@ mod native {
                 let v = _mm256_loadu_ps(a.as_ptr().add(r * d.no + j));
                 let v = _mm256_mul_ps(v, _mm256_loadu_ps(d.unit.as_ptr().add(j)));
                 let v = _mm256_cvtps_epi32(_mm256_min_ps(_mm256_max_ps(v, low), high));
-                _mm256_storeu_si256(acc.as_mut_ptr().add(r * d.no + j).cast(), v);
+                let at = (j / WIDE * n + r) * WIDE + j % WIDE;
+                _mm256_storeu_si256(acc.as_mut_ptr().add(at).cast(), v);
             }
         }
     }
@@ -599,63 +626,66 @@ mod native {
     /// `Q` cuartetos por paso, o 0 si solo se conocen al ejecutar.
     #[target_feature(enable = "avx512f,avx512bw,avx512vnni,avx2,fma,bmi2")]
     pub unsafe fn step512<const Q: usize>(d: &Running, p: usize, n: usize, x: &[u8], acc: &mut [i32], y: &mut [u8]) {
-        let (quads, no) = (if Q == 0 { d.quads } else { Q }, d.no);
+        let (quads, no) = (if Q == 0 { d.steps[p].0 } else { Q }, d.no);
         let high = _mm512_set1_ps(255.);
         // Los empaquetados trabajan por carriles de 128 bits.
         let order = _mm512_setr_epi32(0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
-        let w = d.store.as_ptr().add(d.start + p * no * quads * 4);
+        let w = d.store.as_ptr().add(d.start + d.steps[p].1);
         let (scale, bias) = (d.scale.as_ptr().add(p * no), d.bias.as_ptr().add(p * no));
-        for r in 0..n {
-            let xp = x.as_ptr().add(r * quads * 4).cast::<i32>();
-            let (acc, y) = (acc.as_mut_ptr().add(r * no), y.as_mut_ptr().add(r * no));
-            for j in (0..no).step_by(WIDE) {
-                let mut v = [_mm512_setzero_si512(); 4];
-                for (c, v) in v.iter_mut().enumerate() {
-                    let at = acc.add(j + c * 16);
-                    let mut s = _mm512_loadu_si512(at.cast());
-                    if p > 0 {
-                        for q in 0..quads {
-                            let x = _mm512_set1_epi32(xp.add(q).read_unaligned());
-                            let m = w.add((j * quads + q * WIDE + c * 16) * 4);
-                            s = _mm512_dpbusd_epi32(s, x, _mm512_loadu_si512(m.cast()));
+        for j in (0..no).step_by(WIDE) {
+            let weight = |q: usize, c: usize| _mm512_loadu_si512(w.add((j * quads + q * WIDE + c * 16) * 4).cast());
+            // Con el número de cuartetos conocido, los pesos se quedan en registros.
+            let held: [[__m512i; 4]; Q] = std::array::from_fn(|q| {
+                std::array::from_fn(|c| if p > 0 { weight(q, c) } else { _mm512_setzero_si512() })
+            });
+            let scale: [__m512; 4] = std::array::from_fn(|c| _mm512_loadu_ps(scale.add(j + c * 16)));
+            let bias: [__m512; 4] = std::array::from_fn(|c| _mm512_loadu_ps(bias.add(j + c * 16)));
+            for r in 0..n {
+                let at = acc.as_mut_ptr().add(j * n + r * WIDE);
+                let mut v: [__m512i; 4] = std::array::from_fn(|c| _mm512_loadu_si512(at.add(c * 16).cast()));
+                if p > 0 {
+                    let x = x.as_ptr().add(r * quads * 4).cast::<i32>();
+                    #[allow(clippy::needless_range_loop)] // `held` puede estar vacío
+                    for q in 0..quads {
+                        let x = _mm512_set1_epi32(x.add(q).read_unaligned());
+                        for (c, v) in v.iter_mut().enumerate() {
+                            *v = _mm512_dpbusd_epi32(*v, x, if Q == 0 { weight(q, c) } else { held[q][c] });
                         }
-                        _mm512_storeu_si512(at.cast(), s);
                     }
-                    let f = _mm512_fmadd_ps(
-                        _mm512_cvtepi32_ps(s),
-                        _mm512_loadu_ps(scale.add(j + c * 16)),
-                        _mm512_loadu_ps(bias.add(j + c * 16)),
-                    );
+                    for (c, v) in v.iter().enumerate() {
+                        _mm512_storeu_si512(at.add(c * 16).cast(), *v);
+                    }
+                }
+                for (c, v) in v.iter_mut().enumerate() {
+                    let f = _mm512_fmadd_ps(_mm512_cvtepi32_ps(*v), scale[c], bias[c]);
                     // Los negativos se recortan al empaquetar.
                     *v = _mm512_cvtps_epi32(_mm512_min_ps(f, high));
                 }
                 let v = _mm512_packus_epi16(_mm512_packs_epi32(v[0], v[1]), _mm512_packs_epi32(v[2], v[3]));
-                _mm512_storeu_si512(y.add(j).cast(), _mm512_permutexvar_epi32(order, v));
+                _mm512_storeu_si512(y.as_mut_ptr().add(r * no + j).cast(), _mm512_permutexvar_epi32(order, v));
             }
         }
     }
 
     #[target_feature(enable = "avx2,fma,bmi2")]
     pub unsafe fn step256(d: &Running, p: usize, n: usize, x: &[u8], acc: &mut [i32], y: &mut [u8]) {
-        let (quads, no) = (d.quads, d.no);
+        let ((quads, offset), no) = (d.steps[p], d.no);
         let (high, ones, even) = (_mm256_set1_ps(255.), _mm256_set1_epi16(1), _mm256_set1_epi16(255));
         let order = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
-        let w = d.store.as_ptr().add(d.start + p * no * quads * 4);
+        let w = d.store.as_ptr().add(d.start + offset);
         let (scale, bias) = (d.scale.as_ptr().add(p * no), d.bias.as_ptr().add(p * no));
-        for r in 0..n {
-            let xp = x.as_ptr().add(r * quads * 4).cast::<i32>();
-            let (acc, y) = (acc.as_mut_ptr().add(r * no), y.as_mut_ptr().add(r * no));
-            for j in (0..no).step_by(32) {
-                let mut v = [_mm256_setzero_si256(); 4];
-                for (c, v) in v.iter_mut().enumerate() {
-                    let j = j + c * 8;
-                    let at = acc.add(j);
-                    let mut s = _mm256_loadu_si256(at.cast());
-                    if p > 0 {
-                        for q in 0..quads {
-                            let x = _mm256_set1_epi32(xp.add(q).read_unaligned());
-                            let m = w.add((j / WIDE * WIDE * quads + q * WIDE + j % WIDE) * 4);
-                            let m = _mm256_loadu_si256(m.cast());
+        for j in (0..no).step_by(32) {
+            let (panel, inside) = (j / WIDE * WIDE, j % WIDE);
+            for r in 0..n {
+                let xp = x.as_ptr().add(r * quads * 4).cast::<i32>();
+                let at = acc.as_mut_ptr().add(panel * n + r * WIDE + inside);
+                let mut v: [__m256i; 4] = std::array::from_fn(|c| _mm256_loadu_si256(at.add(c * 8).cast()));
+                if p > 0 {
+                    for q in 0..quads {
+                        let x = _mm256_set1_epi32(xp.add(q).read_unaligned());
+                        let m = w.add((panel * quads + q * WIDE + inside) * 4);
+                        for (c, v) in v.iter_mut().enumerate() {
+                            let m = _mm256_loadu_si256(m.add(c * 32).cast());
                             let t = if d.narrow {
                                 _mm256_madd_epi16(_mm256_maddubs_epi16(x, m), ones)
                             } else {
@@ -664,19 +694,23 @@ mod native {
                                 let o = _mm256_maddubs_epi16(_mm256_andnot_si256(even, x), m);
                                 _mm256_add_epi32(_mm256_madd_epi16(e, ones), _mm256_madd_epi16(o, ones))
                             };
-                            s = _mm256_add_epi32(s, t);
+                            *v = _mm256_add_epi32(*v, t);
                         }
-                        _mm256_storeu_si256(at.cast(), s);
                     }
+                    for (c, v) in v.iter().enumerate() {
+                        _mm256_storeu_si256(at.add(c * 8).cast(), *v);
+                    }
+                }
+                for (c, v) in v.iter_mut().enumerate() {
                     let f = _mm256_fmadd_ps(
-                        _mm256_cvtepi32_ps(s),
-                        _mm256_loadu_ps(scale.add(j)),
-                        _mm256_loadu_ps(bias.add(j)),
+                        _mm256_cvtepi32_ps(*v),
+                        _mm256_loadu_ps(scale.add(j + c * 8)),
+                        _mm256_loadu_ps(bias.add(j + c * 8)),
                     );
                     *v = _mm256_cvtps_epi32(_mm256_min_ps(f, high));
                 }
                 let v = _mm256_packus_epi16(_mm256_packs_epi32(v[0], v[1]), _mm256_packs_epi32(v[2], v[3]));
-                _mm256_storeu_si256(y.add(j).cast(), _mm256_permutevar8x32_epi32(v, order));
+                _mm256_storeu_si256(y.as_mut_ptr().add(r * no + j).cast(), _mm256_permutevar8x32_epi32(v, order));
             }
         }
     }
@@ -860,18 +894,25 @@ mod tests {
             if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
                 all.push(Isa::Avx2);
             }
-            let mut base = vec![];
+            // La ruta escalar guarda las sumas por filas: sirve de referencia para las demás.
+            let (mut base, mut first) = (vec![], vec![0; n * no]);
+            d.begin(Isa::Scalar, n, &a, &mut first);
             for isa in all {
                 let (mut acc, mut y, mut seen) = (vec![0; n * no], vec![0u8; n * no], vec![]);
                 d.begin(isa, n, &a, &mut acc);
-                let mut sums = acc.clone();
+                let mut sums = first.clone();
                 for p in 0..steps {
                     d.step(isa, p, n, &x[p], &mut acc, &mut y);
                     for (i, s) in sums.iter_mut().enumerate().filter(|_| p > 0) {
                         let w = &w[((p - 1) * no + i % no) * ni..][..ni];
                         *s += (0..ni).map(|j| i32::from(x[p][i / no * d.width + j]) * w[j] as i32).sum::<i32>();
                     }
-                    assert_eq!(acc, sums);
+                    // Las rutas x86 guardan las sumas por paneles de 64 salidas.
+                    let panels = isa != Isa::Scalar && cfg!(target_arch = "x86_64");
+                    for (i, s) in sums.iter().enumerate() {
+                        let (r, j) = (i / no, i % no);
+                        assert_eq!(acc[if panels { (j / WIDE * n + r) * WIDE + j % WIDE } else { i }], *s);
+                    }
                     seen.push(y.clone());
                 }
                 if base.is_empty() {

@@ -4,7 +4,8 @@ use crate::pcm;
 use lepton_jpeg::{EnabledFeatures, SingleThreadPool};
 use std::io::{Cursor, Read};
 
-fn features() -> EnabledFeatures {
+/// Un solo hilo y una sola partición, para que el resultado no dependa del equipo.
+pub fn features() -> EnabledFeatures {
     let mut f = EnabledFeatures::compat_lepton_vector_write();
     f.max_processor_threads = 1;
     f.max_partitions = 1;
@@ -43,8 +44,10 @@ pub fn unzip(b: &[u8], limit: usize) -> Res<Vec<u8>> {
     Ok(out)
 }
 
-pub fn decode(kind: &Kind, d: Vec<u8>, n: usize) -> Res<Vec<u8>> {
+/// `threads` es el número de hilos libres para este bloque.
+pub fn decode(kind: &Kind, d: Vec<u8>, n: usize, threads: usize) -> Res<Vec<u8>> {
     match kind {
+        Kind::Light => crate::rapid::decompress(&d, threads),
         Kind::Pcm => pcm::decompress(&d).ok_or("Audio PCM dañado".into()),
         Kind::Stored => Ok(d),
         Kind::Zstd => unzip(&d, n),

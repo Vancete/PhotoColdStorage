@@ -3,7 +3,7 @@ use crate::archive::{self, Opts, Profile, Res};
 use crate::exif;
 use crate::job::{Event, Job};
 use crate::lang::{self, translate};
-use crate::mini;
+use crate::{mini, requant};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashSet;
@@ -177,7 +177,9 @@ fn run(mut r: Request, json: bool, bridge: bool) -> Res<()> {
         if b.len() > 192 << 20 {
             return Err("Archivo demasiado grande para previsualizar".into());
         }
-        let result = crate::requant::convert(&b).filter(|x| x.len() < b.len());
+        // Las copias de Rápida reparten el error de otra forma.
+        let convert = if o.profile == Profile::Rapid { requant::convert_thrifty } else { requant::convert };
+        let result = convert(&b).filter(|x| x.len() < b.len());
         // Enviar únicamente la copia de prueba por la tubería local, sin temporales.
         if let Some(ref data) = result {
             for chunk in data.chunks(48 * 1024) {

@@ -115,6 +115,8 @@ pub fn pack(t: &[u8], c: f32) -> Option<Vec<u8>> {
     names.sort();
     // Las redes de 8 bits ya vienen cuantizadas. Sus escalas se guardan sin tocar.
     let exact = names.iter().any(|n| n.ends_with(".q"));
+    // La red ligera se abre al extraer una sola foto y prima que cargue deprisa.
+    let quick = names.iter().any(|n| n.ends_with(".groups"));
     let mut o = (names.len() as u32).to_le_bytes().to_vec();
     for n in names {
         let (d, v) = &t.0[n];
@@ -122,9 +124,18 @@ pub fn pack(t: &[u8], c: f32) -> Option<Vec<u8>> {
         o.extend(n.as_bytes());
         o.push(d.len() as u8);
         d.iter().for_each(|&x| o.extend((x as u32).to_le_bytes()));
-        if v.len() < 4096 || exact && !n.ends_with(".q") {
+        if v.len() < 4096 && !quick || exact && !n.ends_with(".q") {
             o.push(0);
             v.iter().for_each(|x| o.extend(x.to_le_bytes()));
+            continue;
+        }
+        if n.ends_with(".q") && quick {
+            o.push(3);
+            let bytes: Option<Vec<u8>> =
+                v.iter().map(|x| (x.abs() <= 128. && x.fract() == 0.).then_some(*x as i8 as u8)).collect();
+            let b = zstd::bulk::compress(&bytes?, 19).ok()?;
+            o.extend((b.len() as u32).to_le_bytes());
+            o.extend(b);
             continue;
         }
         if n.ends_with(".q") {
@@ -171,7 +182,7 @@ pub fn pack(t: &[u8], c: f32) -> Option<Vec<u8>> {
 pub struct Tensors(pub HashMap<String, (Vec<usize>, Vec<f32>)>);
 
 impl Tensors {
-    /// Formato: u32 n; por tensor: u8 len, nombre, u8 ndim, u32 dims.., u8 tipo (0=f32, 1=entero cuantizado), datos.
+    /// Formato: u32 n; por tensor: u8 len, nombre, u8 ndim, u32 dims.., u8 tipo (0=f32, 1=entero cuantizado, 2=entero, 3=entero con zstd), datos.
     pub fn parse(b: &[u8]) -> Option<Tensors> {
         let mut i = 0;
         let mut take = |n: usize| {
@@ -213,6 +224,11 @@ impl Tensors {
                     let mut d = Decoder::new(take(n)?);
                     let mut md = Sym::new();
                     (0..total).map(|_| md.code(&mut d, 0) as f32).collect()
+                }
+                3 => {
+                    let n = u32_(take(4)?);
+                    let b = crate::fallback::unzip(take(n)?, total).ok().filter(|b| b.len() == total)?;
+                    b.into_iter().map(|x| f32::from(x as i8)).collect()
                 }
                 _ => return None,
             };

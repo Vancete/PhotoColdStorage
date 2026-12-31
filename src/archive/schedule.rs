@@ -45,6 +45,13 @@ pub(super) fn copy_cache(threads: usize) -> usize {
     extra.min(ram / 8).min(2048 * MIB) as usize
 }
 
+/// Una foto independiente tiene en memoria sus coeficientes y sus símbolos. Al crear el archivo aún no
+/// se sabe con qué método irá, y decide el nombre.
+fn photo(e: &Entry) -> bool {
+    matches!(e.kind, Kind::Light)
+        || e.size <= HUGE && matches!(e.kind, Kind::Stored) && pack::is_jpg(Path::new(&e.path))
+}
+
 /// Una cadena comparte acumuladores por coeficiente entre todas sus fotos.
 /// Se envían cadenas completas en cada lote para no conservar la huella de
 /// un grupo interrumpido mientras se intenta liberar memoria para el siguiente.
@@ -86,7 +93,7 @@ pub(super) fn photos(
             };
             (bytes, (c.blocks() * 256 + 128 * MIB).max(BASE))
         } else {
-            (0, BASE)
+            (0, if photo(&entries[i]) { BASE.max(entries[i].size * 10) } else { BASE })
         };
         if pos > start && shared > 0 && common > 0 && common + shared > available / 2 {
             launch(start, pos, common, worker);

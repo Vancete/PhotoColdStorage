@@ -107,6 +107,197 @@ impl Scale {
     }
 }
 
+/// Paso de las copias de Rapida. Al ser mas fino que `EVEN` deja margen para bajar los valores que mas
+/// cuesta guardar sin que el error supere al de las copias normales.
+const FINE: u16 = 4;
+
+/// Bits que ahorra bajar un nivel, en treintaidosavos: hasta cero y entre niveles mayores. Dependen de la
+/// magnitud media alrededor del coeficiente, en 1/64 de paso, segun una distribucion de Laplace.
+#[rustfmt::skip]
+const SAVING: [[u8; 256]; 2] = [
+    [
+        255, 255, 255, 255, 255, 255, 255, 228, 205, 186, 171, 158, 147, 137, 129, 122, 115, 110, 104, 100, 95, 91,
+        88, 84, 81, 78, 76, 73, 71, 69, 67, 65, 63, 61, 59, 58, 56, 55, 54, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43,
+        42, 42, 41, 40, 39, 39, 38, 37, 37, 36, 36, 35, 34, 34, 33, 33, 32, 32, 32, 31, 31, 30, 30, 29, 29, 29, 28,
+        28, 28, 27, 27, 27, 26, 26, 26, 25, 25, 25, 25, 24, 24, 24, 24, 23, 23, 23, 23, 22, 22, 22, 22, 21, 21, 21,
+        21, 21, 20, 20, 20, 20, 20, 20, 19, 19, 19, 19, 19, 19, 18, 18, 18, 18, 18, 18, 18, 17, 17, 17, 17, 17, 17,
+        17, 17, 16, 16, 16, 16, 16, 16, 16, 16, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 14, 14, 14, 14, 14, 14, 14,
+        14, 14, 14, 14, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+        12, 12, 12, 12, 12, 12, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 10, 10, 10,
+        10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+    ],
+    [
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 236, 219, 204, 191, 179, 169, 160, 152, 144, 137,
+        131, 126, 121, 116, 111, 107, 104, 100, 97, 94, 91, 88, 86, 83, 81, 79, 77, 75, 73, 71, 70, 68, 66, 65, 64,
+        62, 61, 60, 59, 57, 56, 55, 54, 53, 52, 51, 51, 50, 49, 48, 47, 47, 46, 45, 44, 44, 43, 43, 42, 41, 41, 40,
+        40, 39, 39, 38, 38, 37, 37, 36, 36, 35, 35, 35, 34, 34, 33, 33, 33, 32, 32, 32, 31, 31, 31, 30, 30, 30, 29,
+        29, 29, 29, 28, 28, 28, 27, 27, 27, 27, 26, 26, 26, 26, 26, 25, 25, 25, 25, 25, 24, 24, 24, 24, 24, 23, 23,
+        23, 23, 23, 22, 22, 22, 22, 22, 22, 21, 21, 21, 21, 21, 21, 21, 20, 20, 20, 20, 20, 20, 20, 20, 19, 19, 19,
+        19, 19, 19, 19, 19, 18, 18, 18, 18, 18, 18, 18, 18, 18, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 16, 16, 16,
+        16, 16, 16, 16, 16, 16, 16, 16, 16, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 14, 14, 14, 14, 14,
+        14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13,
+        12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
+    ],
+];
+
+/// Peso total de los vecinos de cada frecuencia, como inverso de 16 bits: 48 de los ocho bloques que
+/// rodean al propio y 10 por cada frecuencia contigua, sin contar la continua.
+const SHARE: [u16; 64] = {
+    let mut t = [0; 64];
+    let mut k = 0;
+    while k < 64 {
+        let mut near = 0;
+        let mut i = 0;
+        while i < 64 {
+            let (dy, dx): (i32, i32) = (k / 8 - i / 8, k % 8 - i % 8);
+            near += (i != 0 && i != k && dy * dy <= 1 && dx * dx <= 1) as u32;
+            i += 1;
+        }
+        t[k as usize] = ((16 << 16) / (48 + 10 * near)) as u16;
+        k += 1;
+    }
+    t
+};
+
+/// Lleva las magnitudes de una fila de bloques a unidades reales, con un bloque repetido a cada lado.
+#[inline(always)]
+fn magnitudes(row: &[i16], old: &[u16; 64], out: &mut [u8]) {
+    let n = row.len();
+    for (b, o) in row.as_chunks::<64>().0.iter().zip(out[64..].as_chunks_mut::<64>().0) {
+        for k in 0..64 {
+            o[k] = b[k].unsigned_abs().saturating_mul(old[k]).min(255) as u8;
+        }
+        o[0] = 0;
+    }
+    out.copy_within(64..128, 0);
+    out.copy_within(n..n + 64, n + 64);
+}
+
+/// Indice de `SAVING` de cada coeficiente. Las sumas no pasan de 32640.
+#[inline(always)]
+#[allow(clippy::needless_range_loop)]
+fn surroundings(rows: [&[u8]; 3], c: usize) -> [u8; 64] {
+    let at = |r: usize, c: usize| -> &[u8; 64] { rows[r][c * 64..][..64].try_into().unwrap() };
+    let (up, down, left, right, me) = (at(0, c + 1), at(2, c + 1), at(1, c), at(1, c + 2), at(1, c + 1));
+    let (a, b, d, e) = (at(0, c), at(0, c + 2), at(2, c), at(2, c + 2));
+    let (mut sum, mut mix) = ([0u16; 64], [0u16; 64]);
+    for k in 0..64 {
+        let near = u16::from(up[k]) + u16::from(down[k]) + u16::from(left[k]) + u16::from(right[k]);
+        let far = u16::from(a[k]) + u16::from(b[k]) + u16::from(d[k]) + u16::from(e[k]);
+        sum[k] = 8 * near + 4 * far;
+        mix[k] = 6 * u16::from(me[k]) + near;
+    }
+    // Suma de las ocho frecuencias contiguas, con un borde de ceros.
+    let mut pad = [[0u16; 16]; 10];
+    for (p, m) in pad[1..9].iter_mut().zip(mix.as_chunks::<8>().0) {
+        p[1..9].copy_from_slice(m);
+    }
+    let mut wide = [[0u16; 8]; 10];
+    for (w, p) in wide.iter_mut().zip(&pad) {
+        for (w, p) in w.iter_mut().zip(p.windows(3)) {
+            *w = p[0] + p[1] + p[2];
+        }
+    }
+    let mut out = [0; 64];
+    for y in 0..8 {
+        for x in 0..8 {
+            let k = y * 8 + x;
+            let total = sum[k] + wide[y][x] + wide[y + 1][x] + wide[y + 2][x] - mix[k];
+            out[k] = ((u32::from(total) * u32::from(SHARE[k])) >> 16).min(255) as u8;
+        }
+    }
+    out
+}
+
+/// Coeficientes que se pueden bajar, con su ahorro, y margen de error que queda por gastar.
+#[derive(Default)]
+struct Choice {
+    place: Vec<u32>,
+    saving: Vec<u8>,
+    room: i64,
+}
+
+#[inline(always)]
+fn survey(coeffs: &[i16], width: usize, old: &[u16; 64]) -> Choice {
+    let line = width * 64;
+    let height = coeffs.len() / line;
+    let mut rows: [Vec<u8>; 3] = std::array::from_fn(|_| vec![0; line + 128]);
+    let row = |y: usize| &coeffs[y * line..][..line];
+    magnitudes(row(0), old, &mut rows[1]);
+    rows[0] = rows[1].clone();
+    let mut found = Choice::default();
+    for y in 0..height {
+        magnitudes(row((y + 1).min(height - 1)), old, &mut rows[2]);
+        for (c, b) in row(y).as_chunks::<64>().0.iter().enumerate() {
+            let (mut up, mut spent) = ([0u8; 64], 0i32);
+            for k in 0..64 {
+                let v = b[k].unsigned_abs() * old[k];
+                // Un paso que ya era de cinco no cambia.
+                let live = i32::from(old[k] < EVEN);
+                let (r, f) = (i32::from(v % EVEN), i32::from(v % FINE));
+                let (r, f) = (r.min(5 - r), f.min(4 - f));
+                spent += live * (r * r - f * f);
+                up[k] = (v % FINE == FINE - 1 && old[k] < EVEN) as u8;
+            }
+            up[0] = 0;
+            found.room += i64::from(spent);
+            let mut mask = 0u64;
+            for (k, u) in up.iter().enumerate() {
+                mask |= u64::from(*u) << k;
+            }
+            if mask == 0 {
+                continue;
+            }
+            let near = surroundings([&rows[0], &rows[1], &rows[2]], c);
+            while mask != 0 {
+                let k = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let low = b[k].unsigned_abs() * old[k] >= FINE;
+                found.place.push(((y * width + c) * 64 + k) as u32);
+                found.saving.push(SAVING[usize::from(low)][usize::from(near[k])]);
+            }
+        }
+        rows.rotate_left(1);
+    }
+    found
+}
+
+/// Pasa un componente al paso `FINE`. Los valores que quedan justo por debajo de un nivel se bajan al
+/// anterior, empezando por los que mas bits ahorran, hasta igualar el error de las copias normales.
+fn thrift(coeffs: &mut [i16], width: usize, old: &[u16; 64], new: &[u16; 64]) {
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn wide(coeffs: &[i16], width: usize, old: &[u16; 64]) -> Choice {
+        survey(coeffs, width, old)
+    }
+    #[cfg(target_arch = "x86_64")]
+    let found = if crate::simd::detect() != crate::simd::Isa::Scalar && is_x86_feature_detected!("avx2") {
+        unsafe { wide(coeffs, width, old) }
+    } else {
+        survey(coeffs, width, old)
+    };
+    #[cfg(not(target_arch = "x86_64"))]
+    let found = survey(coeffs, width, old);
+    Scale::new(*old, *new).apply(coeffs);
+    let mut count = [0i64; 256];
+    for &s in &found.saving {
+        count[usize::from(s)] += 1;
+    }
+    // Bajar un nivel cambia un error de 1 por otro de 3: ocho unidades mas al cuadrado.
+    let (mut room, mut least) = (found.room, 256);
+    while least > 0 && room >= 8 * count[least - 1] {
+        least -= 1;
+        room -= 8 * count[least];
+    }
+    for (&i, &s) in found.place.iter().zip(&found.saving) {
+        if usize::from(s) >= least {
+            let c = &mut coeffs[i as usize];
+            *c -= c.signum();
+        }
+    }
+}
+
 /// Paso estandar (libjpeg) a calidad `q`, sin bajar nunca del que ya tenia: afinar no recupera nada.
 fn step(base: u8, q: u32, old: u16) -> u16 {
     let s = if q < 50 { 5000 / q } else { 200 - 2 * q };
@@ -124,6 +315,8 @@ pub(crate) enum Tables {
     Standard95,
     /// El mismo paso en todas las frecuencias.
     Even,
+    /// El paso mas fino de las copias de Rapida.
+    Thrifty,
 }
 
 /// Reconoce las tablas de las copias ya exportadas. Seleccionar la red
@@ -134,6 +327,8 @@ pub(crate) fn tables(frame: &jpeg::Frame) -> Tables {
     };
     if all(&|_, _, x| x == EVEN) {
         Tables::Even
+    } else if all(&|_, _, x| (FINE..=EVEN).contains(&x)) {
+        Tables::Thrifty
     } else if all(&|ci, i, x| x == step(if ci == 0 { QY[i] } else { QC[i] }, 95, 1)) {
         Tables::Standard95
     } else {
@@ -142,9 +337,22 @@ pub(crate) fn tables(frame: &jpeg::Frame) -> Tables {
 }
 
 pub fn convert(b: &[u8]) -> Option<Vec<u8>> {
+    recode(b, false)
+}
+
+/// Como `convert`, con el redondeo que ahorra mas espacio a igual error en las fotos finas.
+pub fn convert_thrifty(b: &[u8]) -> Option<Vec<u8>> {
+    recode(b, true)
+}
+
+fn recode(b: &[u8], thrifty: bool) -> Option<Vec<u8>> {
     let mut j = jpeg::parse(b)?;
     if !matches!(j.frame.comps.len(), 1 | 3) || b.get(j.scan_end..j.scan_end + 2)? != [255, 217] {
         return None;
+    }
+    // Una copia ya recodificada no vuelve a perder calidad con otro perfil.
+    if tables(&j.frame) == Tables::Thrifty {
+        return Some(b.to_vec());
     }
     let luma = j.frame.comps[0].tq;
     let fine = j.frame.comps.iter().all(|c| j.frame.qt[c.tq].iter().all(|&x| x <= EVEN));
@@ -152,7 +360,7 @@ pub fn convert(b: &[u8]) -> Option<Vec<u8>> {
         std::array::from_fn(|i| {
             let old = j.frame.qt[t][i];
             if fine {
-                old.max(EVEN)
+                old.max(if thrifty { FINE } else { EVEN })
             } else {
                 step(if t == luma { QY[i] } else { QC[i] }, 95, old)
             }
@@ -195,7 +403,13 @@ pub fn convert(b: &[u8]) -> Option<Vec<u8>> {
     }
     for c in &mut j.frame.comps {
         let (a, z) = (j.frame.qt[c.tq], new[c.tq]);
-        if a != z {
+        if a == z {
+            continue;
+        }
+        // Mas alla de 13 bits el valor no cabe en un JPEG de 8 bits por muestra.
+        if thrifty && fine && c.coefs.iter().all(|x| x.unsigned_abs() < 8192) {
+            thrift(&mut c.coefs, c.bw, &a, &z);
+        } else {
             Scale::new(a, z).apply(&mut c.coefs);
         }
     }
@@ -285,5 +499,43 @@ mod tests {
         // Un solo paso mayor basta para seguir la tabla estandar.
         let mixed = convert(&encode(97)).unwrap();
         assert_eq!(tables(&frame(&mixed)), Tables::Standard95);
+    }
+
+    /// Las copias de Rapida tienen el mismo error que las normales y ocupan menos.
+    #[test]
+    fn thrifty_copies_keep_the_error() {
+        let mut s = 7u32;
+        let image = image::RgbImage::from_fn(640, 480, |x, y| {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let v = 60 + ((x + y) / 9 % 90) as u8 + (s >> 28) as u8;
+            image::Rgb([v, v + 20, 220 - v])
+        });
+        for quality in [98, 100] {
+            let mut b = vec![];
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut b, quality).encode_image(&image).unwrap();
+            let (normal, thrifty) = (convert(&b).unwrap(), convert_thrifty(&b).unwrap());
+            let source = jpeg::parse(&b).unwrap().frame;
+            let error = |copy: &[u8]| -> Vec<i64> {
+                let f = jpeg::parse(copy).unwrap().frame;
+                let plane = |(a, b): (&jpeg::Component, &jpeg::Component)| {
+                    let (p, q) = (&f.qt[a.tq], &source.qt[b.tq]);
+                    let real = |v: i16, q: u16| i64::from(v) * i64::from(q);
+                    let each = a.coefs.iter().zip(&b.coefs).enumerate();
+                    each.map(|(i, (&x, &y))| (real(x, p[i % 64]) - real(y, q[i % 64])).pow(2)).sum()
+                };
+                f.comps.iter().zip(&source.comps).map(plane).collect()
+            };
+            let (a, z) = (error(&normal), error(&thrifty));
+            assert!(z.iter().zip(&a).all(|(z, a)| z <= a), "{z:?} {a:?}");
+            assert!(thrifty.len() < normal.len(), "{} {}", thrifty.len(), normal.len());
+            assert_eq!(tables(&jpeg::parse(&thrifty).unwrap().frame), Tables::Thrifty);
+            // Ningun perfil vuelve a quitarle calidad.
+            assert_eq!(convert_thrifty(&thrifty).unwrap(), thrifty);
+            assert_eq!(convert(&thrifty).unwrap(), thrifty);
+        }
+        // Con pasos mayores es la misma copia.
+        let mut b = vec![];
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut b, 96).encode_image(&image).unwrap();
+        assert_eq!(convert_thrifty(&b).unwrap(), convert(&b).unwrap());
     }
 }

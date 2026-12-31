@@ -299,7 +299,8 @@ fn crear_extraer_y_comparar() {
     }
     same(&out, &src);
 
-    // Copias sueltas y archivo recodificado. Lo extraído es idéntico a las copias.
+    // Copias sueltas y archivo recodificado. Lo extraído es idéntico a las copias, salvo en Rápida, que
+    // reparte el mismo error de otra forma.
     let copies = root.at("copias");
     std::fs::create_dir(&copies).unwrap();
     t.answer(&src);
@@ -311,7 +312,7 @@ fn crear_extraer_y_comparar() {
     t.click("Listo");
     t.answer(&src);
     t.act(Action::PickSource { folder: true, fresh: true, copies: false });
-    t.click("Rápida");
+    t.click("Equilibrada");
     t.click("Recodificar");
     let reduced = root.at("recodificado.pcs");
     t.answer(&reduced);

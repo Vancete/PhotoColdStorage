@@ -199,6 +199,8 @@ fn restore(
             report("Miniaturas", e)
         }
     }
+    // Con pocas fotos, cada una puede usar varios hilos.
+    let share = o.threads.div_ceil(order.len().max(1));
     schedule::photos(o.threads, job, &order, &a.ent, &a.chains, &models, |&(i, k)| {
         let e = &a.ent[i];
         let r = guard(|| {
@@ -215,7 +217,7 @@ fn restore(
                     let Some(b) = photo(&a, e, &d, k, &models, job, isa, !wanted[i].is_empty())? else { return Ok(()) };
                     b
                 } else {
-                    fallback::decode(&e.kind, d, e.size as usize)?
+                    fallback::decode(&e.kind, d, e.size as usize, share)?
                 };
                 if b.len() as u64 != e.size || hash(&b) != e.hash {
                     return Err("La suma BLAKE3 del original no coincide".into());

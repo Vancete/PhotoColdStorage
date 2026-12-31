@@ -13,14 +13,20 @@ without loss, but the packing can. Each file goes through the method that suits 
 
 | Method | Used for |
 | --- | --- |
-| DCT + rANS ([fast.rs](../src/fast.rs)) | Large sequential JPEGs in the Fast profile. Every photo is independent. |
+| Light network ([rapid.rs](../src/rapid.rs), [light.rs](../src/light.rs)) | Color JPEGs in the Fast profile, and the ones that don't suit the networks of the other two. Every photo is independent. |
+| DCT + rANS ([fast.rs](../src/fast.rs)) | Large sequential JPEGs in the Fast profile when it takes less space, and all of them up to version 0.7.0. Every photo is independent. |
 | Neural ([direct.rs](../src/direct.rs), [coef.rs](../src/coef.rs)) | JPEGs whose Huffman stream can be regenerated bit by bit. Networks predict how likely each coefficient is, and a range coder stores the real one. A poor prediction costs space, never accuracy. |
 | Lepton | Other JPEGs, many progressive ones among them. The round trip is checked before keeping the result. |
 | PCM prediction | Uncompressed sound in QuickTime and MP4 videos. The picture is stored as it is. |
 | Zstandard, or as it is | Everything else, and files over 192 MiB. |
 | Duplicate | A reference to an identical file already in the archive. |
 
-**Fast** has no networks: each coefficient is coded with statistics of its neighbours.
+**Fast** uses a small network. For each block it looks at the four neighbours already read and at the color planes already decoded, and tells how large each
+coefficient should be. That picks one of 384 frequency tables per position. The tables aren't stored: a formula, also learned, produces them from the
+photo's quantization, and the archive only holds the ones that are worth correcting. Eight interleaved rANS states write the symbols. A photo is split
+into strips of 64 rows of blocks that don't depend on each other, so a single photo can be read with several threads. JPEG previews embedded in the photo go through Lepton.
+There are two of these networks, one for re-encoded copies and most photos, and another for originals with very fine quantization. The first byte of
+the block says which one. Version 0.7.0 can't open archives that use them.
 
 **Balanced** and **Maximum** use networks of different sizes, with 8-bit weights that run on the processor. When the photos come from the same camera, they also
 estimate the pattern that the sensor leaves on every photo, and use it to predict the next one: up to 32 photos in a row in Balanced and 256
@@ -36,7 +42,8 @@ The arithmetic gives the same results on every processor. There are versions for
 
 It is the only option with loss. If every quantization step in the photo is five or less, the copy uses a step of five for all frequencies; otherwise, it uses the
 standard tables at quality 95, never finer than the photo's own. It works on the coefficients, without decoding the
-picture, and running it again on a copy changes nothing. Resolution, chroma subsampling, EXIF, XMP, ICC profile, maker notes and the camera's thumbnail are
+picture, and running it again on a copy changes nothing. In the Fast profile, the photos of the first kind use a step of four instead, and the values just below a level
+go down to the previous one, starting with those that save the most space, until the error of the whole photo is the same as with a step of five. Resolution, chroma subsampling, EXIF, XMP, ICC profile, maker notes and the camera's thumbnail are
 kept. If the copy isn't smaller, or the JPEG isn't compatible, the file stays as it was. The archive records the hash and the size of the original
 too, to be able to identify it.
 
@@ -53,7 +60,7 @@ too, to be able to identify it.
 The index holds, for each file, its path in UTF-8 with forward slashes, method, size, date, hash and a summary of the photo. Each block has its position,
 length and hash.
 
-The networks aren't stored in the archive, only the hash of the ones it uses: they are part of the program. An archive opens if the program includes
+The networks of Balanced and Maximum aren't stored in the archive, only the hash of the ones it uses: they are part of the program. An archive opens if the program includes
 the networks it was created with. `--embed` adds a copy to the archive, but the program still opens only the networks it knows.
 
 Thumbnails are WebP, 480 pixels on the long side, and optional.

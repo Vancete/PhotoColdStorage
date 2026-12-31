@@ -402,9 +402,14 @@ pub enum Kind {
     Zstd,
     Lepton,
     Dct,
+    /// Foto independiente con la red ligera.
+    Light,
     Duplicate(usize),
     Pcm,
-    Jpeg { chain: usize, meta: Meta },
+    Jpeg {
+        chain: usize,
+        meta: Meta,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -437,7 +442,7 @@ impl Entry {
     /// Ruta elegida en la compresión.
     pub fn codec(&self) -> &'static str {
         match self.kind {
-            Kind::Jpeg { .. } => "Neuronal",
+            Kind::Jpeg { .. } | Kind::Light => "Neuronal",
             Kind::Pcm => "Audio PCM",
             Kind::Lepton => "Lepton",
             Kind::Dct => "DCT · rANS",

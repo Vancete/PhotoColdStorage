@@ -143,7 +143,15 @@ fn open_checked(arc: &Path, metas: bool, password: Option<&str>) -> Res<Opened> 
     let io = total - FOOTER - len;
     let b = Blob { off: io, len, digest: end[8..40].try_into().unwrap() }.read(&mut f)?;
     let raw = fallback::unzip(&b, INDEX_LIMIT)?;
-    let mut ix: Index = serde_json::from_slice(&raw).map_err(|e| format!("Índice incorrecto · {e}"))?;
+    let mut ix: Index = serde_json::from_slice(&raw).map_err(|e| {
+        let e = e.to_string();
+        if e.contains("unknown variant") {
+            // Un tipo de bloque o un perfil posterior a esta versión.
+            "El archivo requiere un modelo que no incluye esta versión de Photo Cold Storage".into()
+        } else {
+            format!("Índice incorrecto · {e}")
+        }
+    })?;
     if ix.files.is_empty() || ix.models.len() > 16 {
         return Err("Directorio no válido".into());
     }

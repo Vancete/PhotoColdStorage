@@ -164,7 +164,7 @@ fn quality95_is_explicit_and_never_touches_input() {
     let src = d.path().join("cámara.JPG");
     let data = jpeg(100, 77);
     fs::write(&src, &data).unwrap();
-    let recoded = astra::requant::convert(&data).unwrap();
+    let recoded = astra::requant::convert_thrifty(&data).unwrap();
     assert!(recoded.len() < data.len());
     for quality in [false, true] {
         let opts = Opts { profile: Profile::Rapid, q95: quality, ..Default::default() };
@@ -279,7 +279,7 @@ fn changed_source_invalidates_cached_recode() {
     fs::create_dir(&src).unwrap();
     let file = src.join("original.jpg");
     let mut image = jpeg(100, 31);
-    assert!(astra::requant::convert(&image).unwrap().len() < image.len());
+    assert!(astra::requant::convert_thrifty(&image).unwrap().len() < image.len());
     fs::write(&file, &image).unwrap();
     image[12] ^= 1;
     let replacement = image.clone();
@@ -304,7 +304,7 @@ fn exact_and_recoded_duplicates_keep_distinct_source_identity() {
     let src = dir.path().join("fotos");
     fs::create_dir(&src).unwrap();
     let original = jpeg(100, 29);
-    let copy = astra::requant::convert(&original).unwrap();
+    let copy = astra::requant::convert_thrifty(&original).unwrap();
     assert!(copy.len() < original.len());
     for name in ["a.jpg", "b.jpg"] {
         fs::write(src.join(name), &original).unwrap();
@@ -348,7 +348,7 @@ fn distinguishes_original_date_copy_and_damaged_files() {
             .unwrap()
     };
     let original = jpeg(100, 254);
-    let copy = astra::requant::convert(&original).unwrap();
+    let copy = astra::requant::convert_thrifty(&original).unwrap();
     assert!(copy.len() < original.len());
     for name in ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg", "f.jpg"] {
         fs::write(f(name), &original).unwrap();
@@ -498,7 +498,7 @@ fn batches_keep_identity_of_originals_after_requantization() {
     assert_eq!((second.files, second.existing, second.converted), (3, 3, 3));
     assert_eq!((first.size, first.restored, first.packed), (second.size, second.restored, second.packed));
     assert!(first.restored.unwrap() < first.size);
-    let copy = astra::requant::convert(&h).unwrap();
+    let copy = astra::requant::convert_thrifty(&h).unwrap();
     fs::write(src.join("B.jpg"), copy).unwrap();
     assert!(create("Lote").unwrap_err().contains("Copia recodificada"));
 }

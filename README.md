@@ -69,9 +69,9 @@ It is meant for the photos you want to keep and seldom open: the trips, the wedd
 
 | | Lossless | With Re-encode | Time, lossless |
 | --- | --- | --- | --- |
-| **Fast** | 693 MB · 23 % smaller | 364 MB · 60 % smaller | 7 seconds |
-| **Balanced** | 654 MB · 27 % smaller | 325 MB · 64 % smaller | 2 minutes |
-| **Maximum** | 653 MB · 27 % smaller | 326 MB · 64 % smaller | 2 and a half minutes |
+| **Fast** | 638 MB · 29 % smaller | 313 MB · 65 % smaller | 9 seconds |
+| **Balanced** | 643 MB · 28 % smaller | 325 MB · 64 % smaller | 2 minutes |
+| **Maximum** | 642 MB · 29 % smaller | 325 MB · 64 % smaller | 2 and a half minutes |
 
 WinRAR leaves the same photos 1.5 % smaller.
 
@@ -82,8 +82,9 @@ Fast is quick everywhere.
 3.12 GB to 2.11 GB with Balanced (33 % smaller) and to 2.07 GB with Maximum. That is the best case, since pieces of those same photos were used
 to train them.
 
-**Which one to choose?** Balanced, for most collections. Fast is the one for opening single photos quickly later on: with the other two, a photo may
-need the ones before it to be rebuilt first, and in Maximum that can take minutes.
+**Which one to choose?** Fast is enough for most collections, and any photo can be opened on its own in a moment. Balanced and Maximum are worth the wait for long
+sessions from one camera, above all without Re-encode: the 130 photos of that session take 2.26 GB with Fast. In exchange, with those two a photo may need the
+ones before it to be rebuilt first, and in Maximum that can take minutes.
 
 ## Install
 
