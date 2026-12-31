@@ -183,6 +183,18 @@ fn coleccion_y_archivo() {
     t.shot("foto");
     t.click("Volver al visor");
     t.key(NONE, Key::Escape);
+    let chosen = |t: &mut Tour| t.app().collection.as_ref().unwrap().chosen().iter().map(|p| p.id).collect::<Vec<_>>();
+    let first = chosen(&mut t);
+    assert_eq!(first.len(), 1);
+    // Otro clic la deselecciona, y con doble clic se abre y queda seleccionada, lo estuviera o no.
+    t.click_photo("Imagen 01.jpg", 1);
+    assert!(chosen(&mut t).is_empty() && t.has("Extraer todo…"));
+    for _ in 0..2 {
+        t.click_photo("Imagen 01.jpg", 2);
+        assert!(matches!(&t.app().modal, Some(Modal::Lightbox(l)) if l.photo.name == "Imagen 01.jpg"));
+        assert_eq!(chosen(&mut t), first);
+        t.key(NONE, Key::Escape);
+    }
     t.act(Action::Verify(file.clone()));
     t.shot("verificar");
     t.key(NONE, Key::Escape);

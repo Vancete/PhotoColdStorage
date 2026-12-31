@@ -154,6 +154,21 @@ impl Tour {
         self.h.step();
         self.settle();
     }
+    /// Uno o dos clics seguidos en una miniatura. Su nombre también puede estar en el resumen.
+    pub fn click_photo(&mut self, name: &str, times: u8) {
+        let pos = self.h.get_by_role_and_label(egui::accesskit::Role::Button, name).rect().center();
+        self.h.event(Event::PointerMoved(pos));
+        self.h.step();
+        // Cada clic en un solo fotograma, que dura un cuarto de segundo: con más ya no serían un doble clic.
+        for _ in 0..times {
+            for pressed in [true, false] {
+                let (button, modifiers) = (egui::PointerButton::Primary, Modifiers::NONE);
+                self.h.input_mut().events.push(Event::PointerButton { pos, button, pressed, modifiers });
+            }
+            self.h.step();
+        }
+        self.settle();
+    }
     pub fn write(&mut self, s: &str) {
         self.h.event(Event::Text(s.into()));
         self.settle();

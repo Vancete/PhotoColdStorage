@@ -378,8 +378,17 @@ impl Collection {
     fn position(&self, uid: Option<u64>) -> Option<usize> {
         self.visible.iter().position(|&i| Some(self.items[i].uid) == uid)
     }
-    /// Pulsar una fila, con Ctrl (o Cmd) para sumar y Mayús para extender.
+    /// Pulsar una foto. Si ya es la única seleccionada, deja de estarlo.
     pub fn click(&mut self, at: usize, m: Modifiers) {
+        let uid = self.items[self.visible[at]].uid;
+        let again = self.selected.len() == 1 && self.selected.contains(&uid);
+        self.select(at, m);
+        if again && !m.shift && !m.command {
+            self.selected.clear();
+        }
+    }
+    /// Seleccionar una foto, con Ctrl (o Cmd) para sumar y Mayús para extender.
+    fn select(&mut self, at: usize, m: Modifiers) {
         let uid = self.items[self.visible[at]].uid;
         if m.shift {
             let from = self.position(self.anchor).unwrap_or(at);
@@ -409,7 +418,7 @@ impl Collection {
             None if by == isize::MAX => self.visible.len() - 1,
             None => 0,
         };
-        self.click(at, Modifiers { command: false, ..m });
+        self.select(at, Modifiers { command: false, ..m });
         self.show = Some(at);
     }
     /// La foto que abre la barra espaciadora.
@@ -685,6 +694,10 @@ impl Collection {
         let resp = ui.interact(r, ui.id().with(p.uid), Sense::CLICK);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, p.file_name()));
         if resp.double_clicked() {
+            // El primer clic ha podido quitarla de la selección.
+            if !self.selected.contains(&p.uid) {
+                self.select(at, ui.input(|i| i.modifiers));
+            }
             out.push(Action::Lightbox(p.clone()));
         } else if resp.clicked() {
             ui.memory_mut(|m| m.stop_text_input());
@@ -1058,6 +1071,16 @@ mod tests {
         assert_eq!(c.chosen().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["b/Dos.jpg", "notas.txt"]);
         c.click(1, none);
         assert_eq!(c.neighbour(c.chosen()[0].uid, -2).unwrap().name, "notas.txt");
+        // Otro clic la deselecciona, y las flechas siguen desde ella.
+        c.click(1, none);
+        assert!(c.selected.is_empty() && c.current().is_none());
+        c.step(0, none);
+        c.step(0, none);
+        assert_eq!(c.chosen()[0].uid, c.items[c.visible[1]].uid);
+        // Con varias seleccionadas se queda solo la pulsada.
+        c.click(2, ctrl);
+        c.click(1, none);
+        assert_eq!(c.selected.len(), 1);
         c.remove_selected(false);
         assert_eq!((c.items.len(), c.selected.len()), (3, 0));
         c.undo();
