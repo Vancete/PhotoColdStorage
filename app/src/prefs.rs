@@ -38,8 +38,7 @@ pub struct Prefs {
     pub threads: usize,
     /// Código del idioma elegido. Vacío para usar el del sistema.
     pub language: String,
-    /// Preguntar a GitHub si hay una versión nueva, cuándo se hizo y cuál era la última.
-    pub check_updates: bool,
+    /// Cuándo se preguntó a GitHub por la última versión y cuál era.
     pub update_checked: i64,
     pub latest: String,
     #[serde(skip)]
@@ -58,7 +57,6 @@ impl Default for Prefs {
             ignore_archives: true,
             threads: cores().min(16),
             language: String::new(),
-            check_updates: true,
             update_checked: 0,
             latest: String::new(),
             file: None,
@@ -112,7 +110,7 @@ impl Prefs {
     }
     /// La versión publicada, si es más nueva que esta.
     pub fn update(&self) -> Option<&str> {
-        (self.check_updates && update::newer(&self.latest, update::CURRENT)).then_some(self.latest.as_str())
+        update::newer(&self.latest, update::CURRENT).then_some(self.latest.as_str())
     }
     pub fn remember(&mut self, path: &Path, size: u64, files: u64) {
         if !self.remember {
@@ -143,15 +141,10 @@ mod tests {
         let f = d.join("preferences.json");
         std::fs::write(&f, r#"{"Recent":[{"Path":"C:\\a\\b.pcs","Size":12,"Files":3,"Seen":"2026-12-30T15:46:10.1234567+01:00"}],"Preview":true,"IncludeModel":false,"Remember":true,"IgnoreArchives":false,"Threads":2,"Mode":"dense"}"#).unwrap();
         let mut p = Prefs::read(&f);
-        assert_eq!(
-            (p.recent[0].files, p.recent[0].seen, p.ignore_archives, p.check_updates),
-            (3, 1_798_641_970, false, true)
-        );
+        assert_eq!((p.recent[0].files, p.recent[0].seen, p.ignore_archives), (3, 1_798_641_970, false));
         assert_eq!(p.update(), None);
         p.latest = "999.0.0".into();
         assert_eq!(p.update(), Some("999.0.0"));
-        p.check_updates = false;
-        assert_eq!(p.update(), None);
         p.language = "it".into();
         p.remember(Path::new("C:\\A\\B.pcs"), 20, 4);
         let q = Prefs::read(&f);

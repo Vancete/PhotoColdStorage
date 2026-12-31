@@ -374,7 +374,6 @@ impl Settings {
         let p = &mut self.prefs;
         f.toggle(SET_IGNORE.s(), SET_IGNORE_TIP.s(), &mut p.ignore_archives, true);
         f.toggle(SET_REMEMBER.s(), "", &mut p.remember, true);
-        f.toggle(SET_UPDATES.s(), SET_UPDATES_TIP.s(), &mut p.check_updates, true);
         let busy = self.installing.is_some();
         if let Some(mut on) = self.icon {
             if f.toggle(SET_ICON.s(), "", &mut on, true).changed() {
@@ -411,7 +410,10 @@ impl Settings {
         let all: Vec<_> =
             std::iter::once((None, auto.as_str())).chain(LANGS.iter().map(|l| (Some(l.0), l.2))).collect();
         let chosen = parse(&live.language);
-        out.extend(dropdown(f.ui, r, LANGUAGE.s(), regular(14.0), &all, chosen).map(Action::Language));
+        let w = dropdown_width(f.ui, chosen.map_or(auto.as_str(), name));
+        text_mid(f.ui, r.left_center(), LANGUAGE.s(), regular(14.0), TEXT, r.width() - w - 8.0, Align::Min);
+        let at = Rect::from_min_max(pos2(r.right() - w, r.top()), r.max);
+        out.extend(dropdown(f.ui, at, &all, chosen).map(Action::Language));
         f.gap(5.0);
     }
     fn windows_11(&mut self, f: &mut Flow) {

@@ -875,12 +875,15 @@ impl Collection {
     fn options(&mut self, f: &mut Flow, thumbnails: u32, out: &mut Vec<Action>) {
         let title = f.take(22.0);
         text(f.ui, title.min, COMPRESSION.s(), semibold(18.0), TEXT, f.w);
-        f.gap(13.0);
+        f.gap(19.0);
+        let r = f.take(20.0);
+        text_mid(f.ui, r.left_center(), THUMBS.s(), semibold(13.0), TEXT, r.width(), Align::Min);
+        f.gap(6.0);
         let r = f.take(32.0);
         let names = [THUMBS_NONE, THUMBS_SMALL, THUMBS_MEDIUM, THUMBS_LARGE].map(|t| t.s());
         let sizes: Vec<_> = THUMBNAIL_SIDES.into_iter().zip(names).collect();
-        out.extend(dropdown(f.ui, r, THUMBS.s(), semibold(13.0), &sizes, thumbnails).map(Action::Thumbnails));
-        f.gap(4.0);
+        out.extend(dropdown(f.ui, r, &sizes, thumbnails).map(Action::Thumbnails));
+        f.gap(7.0);
         f.text(THUMBS_TIP.s(), 12.0, SUB, 18.0);
         f.rule(17.0);
         let any = self.items.iter().any(|p| p.jpeg());

@@ -502,7 +502,7 @@ impl App {
             return;
         }
         let now = chrono::Utc::now().timestamp();
-        if !self.testing && self.prefs.check_updates && update::due(self.prefs.update_checked.max(self.asked), now) {
+        if !self.testing && update::due(self.prefs.update_checked.max(self.asked), now) {
             self.asked = now;
             self.update = Some(update::check(ctx));
         }

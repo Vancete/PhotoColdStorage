@@ -60,6 +60,8 @@ pub struct Button<'a> {
     pub kind: Kind,
     pub size: f32,
     pub gap: f32,
+    /// El texto a la izquierda y el icono final a la derecha, en vez de centrados.
+    pub spread: bool,
     pub pad: Vec2,
     pub radius: u8,
     pub fill: Option<Color32>,
@@ -78,6 +80,7 @@ impl<'a> Button<'a> {
             kind: Kind::Normal,
             size: 13.0,
             gap: 9.0,
+            spread: false,
             pad: vec2(16.0, 10.0),
             radius: 9,
             fill: None,
@@ -170,7 +173,7 @@ impl<'a> Button<'a> {
             }
         }
         let (g, w) = self.content(ui, rect.width() - 2.0 * self.pad.x);
-        let mut x = rect.center().x - w / 2.0;
+        let mut x = if self.spread { rect.left() + self.pad.x } else { rect.center().x - w / 2.0 };
         if let Some((name, s)) = self.icon {
             icons::paint(ui, &p, name, snap(ui, pos2(x + s / 2.0, rect.center().y)), s, color);
             x += s + self.gap;
@@ -181,6 +184,9 @@ impl<'a> Button<'a> {
             p.galley(at, g, color);
         }
         if let Some((name, s)) = self.tail {
+            if self.spread {
+                x = rect.right() - self.pad.x - s;
+            }
             icons::paint(ui, &p, name, snap(ui, pos2(x + s / 2.0, rect.center().y)), s, color);
         }
         self.hint(r)
@@ -195,21 +201,18 @@ impl<'a> Button<'a> {
     }
 }
 
-/// Etiqueta a la izquierda y lista desplegable a la derecha. Devuelve la opción que se elija.
-pub fn dropdown<T: Copy + PartialEq>(
-    ui: &mut Ui,
-    r: Rect,
-    label: &str,
-    font: FontId,
-    options: &[(T, &str)],
-    chosen: T,
-) -> Option<T> {
+fn dropdown_button(current: &str) -> Button<'_> {
+    let b = Button { spread: true, tail: Some(("chevron-down", 13.0)), ..Button::new(current) };
+    b.pad(13.0, 6.0)
+}
+/// Ancho justo de una lista desplegable que muestra `current`.
+pub fn dropdown_width(ui: &Ui, current: &str) -> f32 {
+    dropdown_button(current).measure(ui).x
+}
+/// Lista desplegable que ocupa `r`. Devuelve la opción que se elija.
+pub fn dropdown<T: Copy + PartialEq>(ui: &mut Ui, r: Rect, options: &[(T, &str)], chosen: T) -> Option<T> {
     let current = options.iter().find(|o| o.0 == chosen).map_or("", |o| o.1);
-    let mut b = Button { gap: 9.0, ..Button::new(current) }.pad(13.0, 6.0);
-    b.tail = Some(("chevron-down", 13.0));
-    let w = b.measure(ui).x;
-    text_mid(ui, r.left_center(), label, font, TEXT, r.width() - w - 8.0, Align::Min);
-    let resp = b.show(ui, Rect::from_min_max(pos2(r.right() - w, r.top()), r.max));
+    let resp = dropdown_button(current).show(ui, r);
     let popup = egui::Popup::menu(&resp).align(egui::RectAlign::BOTTOM_END).gap(5.0);
     let frame = egui::Frame::NONE
         .fill(Color32::from_rgb(0x27, 0x2d, 0x30))
@@ -217,6 +220,8 @@ pub fn dropdown<T: Copy + PartialEq>(
     let mut picked = None;
     popup.frame(frame.corner_radius(9).inner_margin(5).shadow(ui.visuals().popup_shadow)).show(|ui| {
         let w = options.iter().map(|o| text_width(ui, o.1, semibold(13.0))).fold(0.0, f32::max) + 48.0;
+        // Al menos como el botón, contando el margen y el borde.
+        let w = w.max(r.width() - 12.0);
         for &(value, name) in options {
             let (r, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
             let on = value == chosen;

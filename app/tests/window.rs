@@ -58,9 +58,9 @@ fn inicio_ajustes_y_carpetas() {
     assert!(t.app().modal.is_none());
     t.key(CTRL, Key::Comma);
     t.shot("ajustes");
-    t.click("Buscar versiones nuevas");
+    // Guardar los ajustes no olvida el aviso.
     t.click("Guardar ajustes");
-    assert!(!t.has("Versión 999.0.0 disponible") && t.app().prefs.latest == "999.0.0");
+    assert!(t.has("Versión 999.0.0 disponible"));
     t.key(CTRL, Key::Comma);
     // Cerrar con la X descarta los cambios sin guardar.
     t.click("Recordar los archivos recientes");

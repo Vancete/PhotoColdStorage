@@ -55,7 +55,7 @@ It is meant for the photos you want to keep and seldom open: the trips, the wedd
 **At home on your computer**
 
 - **Everything runs on it.** Your photos never leave it, and it doesn't need a graphics card. The only connection the app makes is to ask GitHub, every
-  12 hours at most, if there is a new version, and you can turn it off in Settings.
+  12 hours at most, if there is a new version.
 - **English, German, French, Italian and Spanish.**
 - **On Windows**, a right-click menu for folders and photos. **On Mac**, one app for Apple silicon and Intel.
 - **From the command line** too, with `pcs-cli`.

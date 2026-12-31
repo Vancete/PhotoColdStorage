@@ -1,5 +1,5 @@
 //! Pregunta a GitHub si hay una versión más nueva, como mucho cada 12 horas. Es la única conexión del
-//! programa y se puede desactivar en Ajustes.
+//! programa.
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
