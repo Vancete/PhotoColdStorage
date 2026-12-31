@@ -3,11 +3,6 @@
 /// Interfaz simetrica: el mismo codigo de modelado sirve para codificar y decodificar.
 pub trait Coder {
     const DECODING: bool;
-    /// Solo el codificador de fotos compara su coste con el JPEG recuperable.
-    fn full(&self) -> bool {
-        false
-    }
-    fn advance(&mut self, _blocks: usize) {}
     /// `p1` = P(bit=1) en (0, 65536). Al codificar devuelve `bit`; al decodificar lo ignora y devuelve el leido.
     fn code(&mut self, bit: u32, p1: u32) -> u32;
 }
@@ -16,8 +11,6 @@ pub struct Encoder {
     x1: u32,
     x2: u32,
     pub out: Vec<u8>,
-    limit: usize,
-    pub blocks: u64,
 }
 
 impl Default for Encoder {
@@ -28,11 +21,7 @@ impl Default for Encoder {
 
 impl Encoder {
     pub fn new() -> Self {
-        Encoder { x1: 0, x2: !0, out: vec![], limit: usize::MAX, blocks: 0 }
-    }
-    /// El cierre siempre consume otros cuatro bytes.
-    pub fn smaller_than(total: usize) -> Self {
-        Self { limit: total.saturating_sub(4), ..Self::new() }
+        Encoder { x1: 0, x2: !0, out: vec![] }
     }
     pub fn finish(mut self) -> Vec<u8> {
         self.out.extend_from_slice(&self.x1.to_be_bytes());
@@ -48,12 +37,6 @@ fn split(x1: u32, x2: u32, p1: u32) -> u32 {
 
 impl Coder for Encoder {
     const DECODING: bool = false;
-    fn full(&self) -> bool {
-        self.out.len() >= self.limit
-    }
-    fn advance(&mut self, blocks: usize) {
-        self.blocks += blocks as u64;
-    }
     #[inline(always)]
     fn code(&mut self, bit: u32, p1: u32) -> u32 {
         let m = split(self.x1, self.x2, p1);

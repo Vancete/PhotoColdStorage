@@ -19,6 +19,7 @@ pub mod shell;
 pub mod theme;
 pub mod thumbs;
 pub mod ui;
+pub mod update;
 pub mod viewer;
 
 /// Las pruebas que cambian el idioma se turnan.

@@ -32,7 +32,7 @@ fn nested_duplicate_selective_and_corruption() {
     fs::write(inp.join("día/uno.jpg"), &original).unwrap();
     fs::write(inp.join("empty.txt"), []).unwrap();
     fs::write(inp.join("catálogo.txt"), b"fotos ".repeat(4000)).unwrap();
-    let o = Opts { profile: Profile::Rapid, ..Opts::default() };
+    let o = Opts { ..Opts::default() };
     let a = root.path().join("prueba.pcs");
     let s = archive::create(&a, files(&inp), &o, &job()).unwrap();
     assert_eq!(s.files, 4);
@@ -74,7 +74,7 @@ fn resume_validates_every_existing_copy_before_writing() {
         fs::write(source.join(name), &original).unwrap();
     }
     fs::write(source.join("b.jpg"), jpeg(99, 2)).unwrap();
-    let o = Opts { profile: Profile::Rapid, resume: true, ..Default::default() };
+    let o = Opts { resume: true, ..Default::default() };
     archive::create(&arc, files(&source), &o, &job()).unwrap();
     let mut different = original.clone();
     different[37] ^= 128;
@@ -153,7 +153,7 @@ fn cancellation_preserves_existing_destination() {
             }
         })
     });
-    let o = Opts { force: true, profile: Profile::Rapid, ..Default::default() };
+    let o = Opts { force: true, ..Default::default() };
     assert_eq!(archive::create(&out, files(&p), &o, &j).unwrap_err(), CANCELED);
     assert_eq!(fs::read(out).unwrap(), b"anterior");
     assert_eq!(fs::read_dir(d.path()).unwrap().count(), 2);
@@ -167,7 +167,7 @@ fn quality95_is_explicit_and_never_touches_input() {
     let recoded = astra::requant::convert_thrifty(&data).unwrap();
     assert!(recoded.len() < data.len());
     for quality in [false, true] {
-        let opts = Opts { profile: Profile::Rapid, q95: quality, ..Default::default() };
+        let opts = Opts { q95: quality, ..Default::default() };
         let arch = d.path().join(format!("{quality}.pcs"));
         let dest = d.path().join(format!("out-{quality}"));
         let result = archive::create(&arch, files(&src), &opts, &job()).unwrap();
@@ -177,39 +177,30 @@ fn quality95_is_explicit_and_never_touches_input() {
         assert_eq!(fs::read(&src).unwrap(), data);
     }
 }
+/// Hechos con el programa publicado, uno por perfil y con y sin recodificar. La serie comparte patrón de
+/// ruido, para que cada foto dependa de la anterior, y lleva miniatura en la cabecera.
 #[test]
-fn neural_roundtrip_and_embedded_model() {
-    let d = tempdir().unwrap();
-    let src = d.path().join("jpeg");
-    fs::create_dir_all(&src).unwrap();
-    for i in 1..=3 {
-        let mut seed = 100 + i;
-        let frame = image::RgbImage::from_fn(540, 370, |u, v| {
-            let mut channel = |phase: f32| {
-                seed = u32::wrapping_add(u32::wrapping_mul(seed, 1664525), 1013904223);
-                let value = 110. + 55. * (u as f32 / 36. + phase).sin() * (v as f32 / 26. - phase).sin();
-                (value + (seed >> 28) as f32) as u8
-            };
-            image::Rgb([channel(0.), channel(0.5), channel(1.)])
-        });
-        let file = fs::File::create(src.join(format!("{i}.jpg"))).unwrap();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(file, [86, 93, 97][i as usize - 1])
-            .encode_image(&frame)
-            .unwrap();
+fn opens_the_archives_of_0_7_0() {
+    for (name, profile) in [("rapid", Profile::Rapid), ("balanced", Profile::Balanced), ("dense", Profile::Dense)] {
+        for kind in ["", "-recoded"] {
+            let path = Path::new("tests/archives").join(format!("0.7.0-{name}{kind}.pcs"));
+            let a = archive::open(&path, true).unwrap();
+            assert_eq!(a.profile, profile);
+            assert_eq!(a.ent.iter().any(|e| e.source.is_some()), !kind.is_empty());
+            let chained = a.ent.iter().filter(|e| matches!(e.kind, Kind::Jpeg { .. })).count();
+            assert!(if profile == Profile::Rapid { chained == 0 } else { chained >= 5 }, "{name}{kind}: {chained}");
+            assert!(a.minis().unwrap().iter().flatten().count() >= 6);
+            archive::check(&path, &job()).unwrap();
+            let r = archive::extract(&path, None, None, &Opts::default(), &job()).unwrap();
+            assert!(r.errors.is_empty() && r.files == a.ent.len(), "{name}{kind}: {r:?}");
+            // Una sola foto del final de la serie, con las anteriores por delante.
+            let last = a.ent.iter().position(|e| e.path == "serie 3.jpg").unwrap();
+            let sent = std::sync::Mutex::new(vec![]);
+            let send = |b: &[u8]| sent.lock().unwrap().extend(b);
+            archive::view(&path, last, &Opts::default(), &job(), &send).unwrap();
+            assert_eq!(blake3::hash(&sent.into_inner().unwrap()).as_bytes(), &a.ent[last].hash);
+        }
     }
-    let opts = Opts { profile: Profile::Balanced, embed: Some(true), ..Default::default() };
-    let out = d.path().join("ser ie.pcs");
-    let stats = archive::create(&out, files(&src), &opts, &job()).unwrap();
-    let list = archive::open(&out, true).unwrap();
-    assert!(list.self_contained());
-    assert!(
-        stats.parts[2] > 0 && list.ent.iter().any(|e| matches!(e.kind, Kind::Jpeg { .. })),
-        "No se ha probado la red"
-    );
-    let j = job();
-    let r = archive::extract(&out, None, None, &opts, &j).unwrap();
-    assert!(r.errors.is_empty(), "{r:?}");
-    assert_eq!(j.fraction(), 1.);
 }
 
 #[test]
@@ -238,7 +229,7 @@ fn high_quality_camera_uses_dct() {
     let src = root.path().join("cam.jpg");
     image::codecs::jpeg::JpegEncoder::new_with_quality(fs::File::create(&src).unwrap(), 100).encode_image(&im).unwrap();
     let arc = root.path().join("foto.pcs");
-    let opts = Opts { profile: Profile::Rapid, ..Default::default() };
+    let opts = Opts { ..Default::default() };
     archive::create(&arc, files(&src), &opts, &job()).unwrap();
     let a = archive::open(&arc, false).unwrap();
     assert!(matches!(a.ent[0].kind, Kind::Dct));
@@ -290,7 +281,7 @@ fn changed_source_invalidates_cached_recode() {
         }
     });
     let dest = dir.path().join("pendiente.pcs");
-    let opts = Opts { profile: Profile::Rapid, q95: true, ..Opts::default() };
+    let opts = Opts { q95: true, ..Opts::default() };
     let error = archive::create(&dest, files(&src), &opts, &j).unwrap_err();
     assert!(error.contains("modificó"), "{error}");
     assert_eq!(fs::read(&file).unwrap(), image);
@@ -314,7 +305,7 @@ fn exact_and_recoded_duplicates_keep_distinct_source_identity() {
     for workers in [1, 4] {
         let arc = dir.path().join(format!("prueba-{workers}.pcs"));
         let dest = dir.path().join(format!("fuera-{workers}"));
-        let o = Opts { threads: workers, profile: Profile::Rapid, q95: true, ..Opts::default() };
+        let o = Opts { threads: workers, q95: true, ..Opts::default() };
         let result = archive::create(&arc, files(&src), &o, &job()).unwrap();
         assert_eq!(result.files, 4);
         let opened = archive::open(&arc, true).unwrap();
@@ -355,7 +346,7 @@ fn distinguishes_original_date_copy_and_damaged_files() {
         touch(name, 1_720_000_000);
     }
     let arc = root.path().join("album.pcs");
-    let o = Opts { profile: Profile::Rapid, q95: true, ..Default::default() };
+    let o = Opts { q95: true, ..Default::default() };
     archive::create(&arc, files(&src), &o, &job()).unwrap();
     let check = |ids: Option<&HashSet<usize>>| archive::compare(&arc, &src, ids, 3, &job());
     fs::write(f("extra.jpg"), b"Se debe ignorar.").unwrap();
@@ -405,7 +396,7 @@ fn batches_cancel_resume_and_verify_before_writing() {
     for i in 0..7 {
         fs::write(src.join(format!("{i}.jpg")), jpeg(100, 200 + i)).unwrap();
     }
-    let opts = Opts { profile: Profile::Rapid, resume: true, threads: 2, ..Default::default() };
+    let opts = Opts { resume: true, threads: 2, ..Default::default() };
     let run = |opts: &Opts, j: &Job, verify| {
         let mut input = files(&src);
         input.reverse();
@@ -424,7 +415,7 @@ fn batches_cancel_resume_and_verify_before_writing() {
     assert_eq!(fs::read_dir(&parts).unwrap().count(), 1);
     let initial = fs::read(part(1)).unwrap();
     let first_date = fs::metadata(part(1)).unwrap().modified().unwrap();
-    let mut changed = Opts { profile: Profile::Rapid, resume: true, q95: true, ..Default::default() };
+    let mut changed = Opts { resume: true, q95: true, ..Default::default() };
     assert!(run(&changed, &job(), true).is_err());
     changed.q95 = false;
     changed.mini = 0;
@@ -484,7 +475,7 @@ fn batches_keep_identity_of_originals_after_requantization() {
     let src = base.path().join("imágenes");
     fs::create_dir(&src).unwrap();
     let root = base.path().join("lotes");
-    let opts = Opts { profile: Profile::Rapid, resume: true, q95: true, ..Default::default() };
+    let opts = Opts { resume: true, q95: true, ..Default::default() };
     let h = jpeg(100, 87);
     for n in ["A.jpg", "C.jpg", "B.jpg"] {
         fs::write(src.join(n), &h).unwrap();

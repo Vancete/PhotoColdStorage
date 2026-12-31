@@ -1,6 +1,8 @@
 //! Une cada familia de redes con su codificador. Las redes anchas proceden por
 //! decisiones binarias calibradas; las de 8 bits, por intervalos directos.
-use crate::ac::{Coder, Cost, Decoder, Encoder};
+#[cfg(test)]
+use crate::ac::Encoder;
+use crate::ac::{Coder, Decoder};
 use crate::coef::{self, Link, Plane, Tune};
 use crate::direct::{self, Net8};
 use crate::nn::Net;
@@ -27,12 +29,6 @@ macro_rules! binary {
     ($($t:ty),*) => {$(
         impl Coder for $t {
             const DECODING: bool = <$t as Range>::DECODING;
-            fn full(&self) -> bool {
-                Range::full(self)
-            }
-            fn advance(&mut self, blocks: usize) {
-                Range::advance(self, blocks)
-            }
             #[inline(always)]
             fn code(&mut self, bit: u32, p1: u32) -> u32 {
                 let cut = p1 << (BITS - 16);
@@ -74,18 +70,6 @@ macro_rules! paired {
         }
         impl $(<$l>)? Coder for $name $(<$l>)? {
             const DECODING: bool = <$bits as Coder>::DECODING;
-            fn full(&self) -> bool {
-                match self {
-                    Self::Bits(c) => c.full(),
-                    Self::Direct(c) => Coder::full(c),
-                }
-            }
-            fn advance(&mut self, blocks: usize) {
-                match self {
-                    Self::Bits(c) => c.advance(blocks),
-                    Self::Direct(c) => Coder::advance(c, blocks),
-                }
-            }
             fn code(&mut self, bit: u32, p1: u32) -> u32 {
                 match self {
                     Self::Bits(c) => c.code(bit, p1),
@@ -114,31 +98,21 @@ macro_rules! paired {
         }
     };
 }
+#[cfg(test)]
 paired!(
-    /// Guarda una foto y se detiene si deja de ahorrar espacio.
+    /// Guarda una foto. Solo lo usan las pruebas: los archivos nuevos no llevan estas redes.
     Sink, Encoder, Writer
 );
 paired!(
     /// Recupera una foto.
     Source<'a>, Decoder<'a>, Reader<'a>
 );
-paired!(
-    /// Mide el coste sin guardar nada.
-    Gauge, Cost, Meter
-);
-
+#[cfg(test)]
 impl Sink {
-    /// `total` incluye los bytes de cierre.
-    pub fn smaller_than(nets: &Nets, total: usize) -> Sink {
+    pub fn new(nets: &Nets) -> Sink {
         match nets {
-            Nets::Wide(_) => Sink::Bits(Encoder::smaller_than(total)),
-            Nets::Narrow(_) => Sink::Direct(Writer::smaller_than(total)),
-        }
-    }
-    pub fn blocks(&self) -> u64 {
-        match self {
-            Sink::Bits(c) => c.blocks,
-            Sink::Direct(c) => c.blocks,
+            Nets::Wide(_) => Sink::Bits(Encoder::new()),
+            Nets::Narrow(_) => Sink::Direct(Writer::new()),
         }
     }
     pub fn finish(self) -> Vec<u8> {
@@ -154,21 +128,6 @@ impl<'a> Source<'a> {
         match nets {
             Nets::Wide(_) => Source::Bits(Decoder::new(b)),
             Nets::Narrow(_) => Source::Direct(Reader::new(b)),
-        }
-    }
-}
-
-impl Gauge {
-    pub fn new(nets: &Nets) -> Gauge {
-        match nets {
-            Nets::Wide(_) => Gauge::Bits(Cost::default()),
-            Nets::Narrow(_) => Gauge::Direct(Meter::default()),
-        }
-    }
-    pub fn bits(&self) -> f64 {
-        match self {
-            Gauge::Bits(c) => c.bits,
-            Gauge::Direct(c) => c.bits,
         }
     }
 }

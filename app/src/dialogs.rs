@@ -1,6 +1,6 @@
 //! Diálogos sobre la ventana. Cada uno dibuja su contenido de arriba abajo y pide acciones.
 use crate::app::{Action, Key};
-use crate::collection::{profile_name, Collection, Difference, Folder};
+use crate::collection::{Collection, Difference, Folder};
 use crate::format;
 use crate::i18n::*;
 use crate::jobs::{batch_sizes, largest_batch, Job, Op, Spec};
@@ -373,9 +373,9 @@ impl Settings {
         self.language(f, live, out);
         let p = &mut self.prefs;
         f.toggle(SET_PREVIEW.s(), SET_PREVIEW_TIP.s(), &mut p.preview, true);
-        f.toggle(SET_EMBED.s(), SET_EMBED_TIP.s(), &mut p.include_model, true);
         f.toggle(SET_IGNORE.s(), SET_IGNORE_TIP.s(), &mut p.ignore_archives, true);
         f.toggle(SET_REMEMBER.s(), "", &mut p.remember, true);
+        f.toggle(SET_UPDATES.s(), SET_UPDATES_TIP.s(), &mut p.check_updates, true);
         let busy = self.installing.is_some();
         if let Some(mut on) = self.icon {
             if f.toggle(SET_ICON.s(), "", &mut on, true).changed() {
@@ -601,7 +601,6 @@ impl Password {
 // ---------------------------------------------------------------- lotes
 pub struct Batches {
     sizes: Vec<u64>,
-    profile: String,
     recode: bool,
     protect: bool,
     entry: String,
@@ -612,7 +611,6 @@ impl Batches {
         let n = c.items.len();
         Batches {
             sizes: batch_sizes(&c.items),
-            profile: c.profile.clone(),
             recode: c.recode,
             protect: c.protect,
             entry: size.unwrap_or(n.div_ceil(2).min(256)).to_string(),
@@ -622,12 +620,7 @@ impl Batches {
     fn ui(&mut self, f: &mut Flow, out: &mut Vec<Action>) {
         heading(f, BATCH_TITLE.s(), BATCH_TEXT.s(), out);
         let n = self.sizes.len();
-        let s = format!(
-            "{}   ·   {}   ·   {}",
-            format::count(n as u64, FILES),
-            profile_name(&self.profile),
-            QUICK_CHECK.s()
-        );
+        let s = format!("{}   ·   {}", format::count(n as u64, FILES), QUICK_CHECK.s());
         f.line(&s, Tone(13.0, TEXT, true), 3.0);
         f.gap(19.0);
         f.gap(-3.0);

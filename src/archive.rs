@@ -20,10 +20,11 @@ pub use restore::{check, extract, view};
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Los archivos nuevos son siempre `Rapid`. Hasta la 0.7.0 se podía elegir, y los otros dos se siguen
+/// leyendo con las redes de `BUILTIN`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Profile {
-    #[default]
     Balanced,
     Dense,
     Rapid,
@@ -31,13 +32,13 @@ pub enum Profile {
 
 const HUGE: u64 = 192 << 20;
 type Geometry = Vec<(usize, usize, usize, usize)>;
-use crate::coef::{predict_thumbs, stats, Fingerprint, Link, Plane, ThumbModel, Tune};
+use crate::coef::{predict_thumbs, Fingerprint, Link, Plane, ThumbModel, Tune};
 use crate::direct::Net8;
 use crate::job::{Event, Job, Pulse, CANCELED};
 use crate::lang::{self, Text};
 use crate::nn::{Net, Tensors};
 use crate::simd::{self, Isa};
-use crate::stream::{Gauge, Nets, Sink, Source, Stream};
+use crate::stream::{Nets, Source, Stream};
 use crate::{jpeg, mini, pcm};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -112,7 +113,8 @@ impl Model {
     }
 }
 
-/// Modelos incluidos en el programa.
+/// Modelos incluidos en el programa. Ya no se usan para crear archivos: hacen falta todos para leer los
+/// que se hicieron con la 0.7.0 o antes.
 pub const BUILTIN: &[(&str, &[u8])] = &[
     ("xtrans422", include_bytes!("../models/xtrans422.pcsm")),
     ("generico", include_bytes!("../models/generico.pcsm")),
@@ -140,46 +142,12 @@ impl Network {
     fn new(packed: &'static [u8]) -> Network {
         Network { packed, model: std::sync::OnceLock::new() }
     }
-    fn named(name: &str) -> Network {
-        Self::new(BUILTIN.iter().find(|m| m.0 == name).expect("modelo desconocido").1)
-    }
 }
 
 impl std::ops::Deref for Network {
     type Target = Model;
     fn deref(&self) -> &Model {
         self.model.get_or_init(|| Model::load_for_archive(self.packed).expect("modelo incluido"))
-    }
-}
-
-/// Redes que puede usar un perfil. Las candidatas se separan en originales,
-/// copias con la tabla al 95 % y copias con el mismo paso en todas las
-/// frecuencias. La primera de cada lista es la de la cámara conocida.
-#[derive(Default)]
-struct Lineup {
-    nets: Vec<Network>,
-    rivals: [Vec<usize>; 3],
-    /// Desempatar en más zonas de la foto.
-    deep: bool,
-}
-
-impl Lineup {
-    fn new(profile: Profile) -> Lineup {
-        let (names, rivals): (&[&str], _) = match profile {
-            Profile::Rapid => return Lineup::default(),
-            // Otras cámaras pueden ajustarse mejor a la red genérica o a las
-            // anteriores. El índice solo referencia las redes utilizadas.
-            Profile::Balanced => (
-                &["swift", "swift95", "swift5", "generico", "fine", "fine95"],
-                [vec![0, 3, 4], vec![1, 3, 5], vec![2, 3, 4, 5]],
-            ),
-            Profile::Dense => (
-                &["deep", "dense95", "deep5", "generico", "dense", "fine", "fine95"],
-                [vec![0, 3, 4, 5], vec![1, 3, 6], vec![2, 3, 4, 1, 5, 6]],
-            ),
-        };
-        let nets = names.iter().map(|n| Network::named(n)).collect();
-        Lineup { nets, rivals, deep: profile == Profile::Dense }
     }
 }
 
@@ -193,50 +161,6 @@ pub struct Meta {
     pad: u8,
     /// (posicion del SOI en `buf`, pad, bytes entropicos quitados) por miniatura
     embeds: Vec<(usize, u8, usize)>,
-}
-
-struct Prepared {
-    meta: Meta,
-    geo: Vec<(usize, usize, usize, usize)>,
-}
-
-/// Comprueba que un JPEG se regenera exactamente y separa sus metadatos.
-fn prepare(b: &[u8], verify: bool) -> Option<(Prepared, jpeg::Jpeg, Vec<jpeg::Jpeg>)> {
-    let j = jpeg::parse(b)?;
-    if verify && jpeg::write_scan(&j.frame, j.pad)? != b[j.header_len..j.scan_end] {
-        return None;
-    }
-    if j.header_len + b.len() - j.scan_end > 8 << 20 {
-        return None;
-    }
-    let mut full = b[..j.header_len].to_vec();
-    full.extend(&b[j.scan_end..]);
-    let mut buf = vec![];
-    let (mut embeds, mut thumbs) = (vec![], vec![]);
-    let (mut i, mut from) = (2, 0);
-    while i + 4 < full.len() && embeds.len() < 8 {
-        if full[i..i + 3] == [0xff, 0xd8, 0xff] {
-            if let Some(t) = jpeg::parse(&full[i..]) {
-                let (a, e) = (i + t.header_len, i + t.scan_end);
-                // la cabecera de la miniatura no puede cruzar el limite cabecera/cola
-                if t.frame.comps.len() <= 3
-                    && (e <= j.header_len || i >= j.header_len)
-                    && jpeg::write_scan(&t.frame, t.pad).as_deref() == Some(&full[a..e])
-                {
-                    embeds.push((buf.len() + i - from, t.pad, e - a));
-                    buf.extend(&full[from..a]);
-                    thumbs.push(t);
-                    from = e;
-                    i = e;
-                    continue;
-                }
-            }
-        }
-        i += 1;
-    }
-    buf.extend(&full[from..]);
-    let geo = j.frame.comps.iter().map(|c| (c.bw, c.bh, c.h, c.v)).collect();
-    Some((Prepared { meta: Meta { buf, header_len: j.header_len, pad: j.pad, embeds }, geo }, j, thumbs))
 }
 
 pub fn planes(j: &mut jpeg::Frame, data: bool) -> Vec<Plane> {
@@ -320,7 +244,7 @@ impl Chain {
             .clone(),
         )
     }
-    /// Codifica o decodifica la foto `i` de la cadena. Devuelve false si se ha abandonado a medias.
+    /// Recupera la foto `i` de la cadena. Devuelve false si se ha abandonado a medias.
     #[allow(clippy::too_many_arguments)]
     fn photo<C: Stream>(
         &self,
@@ -347,14 +271,11 @@ impl Chain {
                 pulse,
             };
             if !co.plane(isa, &m.nets, net_of(ci, self.geo.len()), &st[ci], &mut b[0], &prev, &link, &TUNE) {
-                if co.full() && !pulse.halted() {
-                    break;
-                }
                 return false;
             }
             self.prog[i][ci].store(usize::MAX, Ordering::Release);
         }
-        let pred: Vec<_> = if co.full() { vec![] } else { predict_thumbs(isa, pl, size.0, size.1, th, ths) };
+        let pred = predict_thumbs(isa, pl, size.0, size.1, th, ths);
         let mut g = self.thumbs.0.lock().unwrap();
         while g.0 != i {
             if pulse.halted() {
@@ -364,18 +285,6 @@ impl Chain {
         }
         for (k, (t, p)) in th.iter_mut().zip(&pred).enumerate() {
             g.1.get_or_insert_with(ThumbModel::new).code(co, k, t, p);
-        }
-        // El turno de miniaturas también ordena la decisión final de coste.
-        // Si esta foto no ahorra espacio, el prefijo ya terminado sigue siendo
-        // una cadena válida. No se puede publicar una foto posterior que se
-        // predijo con la huella de esta. Todas ellas pasan al método independiente.
-        if co.full() {
-            self.broken.store(true, Ordering::Release);
-            g.1 = None;
-            self.thumbs.1.notify_all();
-            drop(g);
-            *self.fp.lock().unwrap() = None;
-            return false;
         }
         g.0 += 1;
         if g.0 == self.n {
@@ -469,9 +378,6 @@ pub struct Opts {
     pub force: bool,
     /// Conservar destinos existentes sólo tras comprobar todos sus bytes.
     pub resume: bool,
-    /// Guardar también las redes en el archivo. Por defecto basta su huella.
-    pub embed: Option<bool>,
-    pub profile: Profile,
     pub q95: bool,
     /// lado mayor de las miniaturas de previsualizacion; 0 = no incluirlas
     pub mini: usize,
@@ -483,8 +389,6 @@ impl Default for Opts {
             threads: std::thread::available_parallelism().map_or(8, |n| n.get().min(16)),
             force: false,
             resume: false,
-            embed: None,
-            profile: Profile::Balanced,
             q95: false,
             mini: mini::SIDE,
         }
@@ -532,48 +436,6 @@ fn parallel<T: Sync>(n: usize, job: &Job, order: &[T], f: impl Fn(&T) + Sync) {
 /// Un fallo inesperado en un fichero no debe tumbar el programa ni dejar esperando a los demas hilos.
 fn guard<T>(f: impl FnOnce() -> Res<T>) -> Res<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("datos corruptos".into()))
-}
-
-/// Estima la longitud codificada en una franja. Si las dos mejores
-/// alternativas neuronales de Máxima son cercanas, prueba dos zonas más.
-fn choose(isa: Isa, lineup: &Lineup, class: usize, j: &mut jpeg::Jpeg) -> Option<usize> {
-    let mcus = j.frame.mcuy;
-    let rows = (60_000 / (j.frame.comps[0].bw * 8)).clamp(4, 64).min(mcus);
-    let center = (mcus - rows) / 2;
-    let scan = jpeg::write_rows(&j.frame, j.pad, center..center + rows)?.len() as f64 * 8.0;
-    let pl = planes(&mut j.frame, true);
-    let st: Vec<_> = pl.iter().map(stats).collect();
-    let cost = |mi: usize, r0: usize| {
-        let m: &Model = &lineup.nets[mi];
-        let mut c = Gauge::new(&m.nets);
-        let mut cr: Vec<Plane> = pl.iter().map(|p| crate::bench::crop(p, r0 * p.vs, rows * p.vs)).collect();
-        let geo = cr.iter().map(|p| (p.bw, p.bh, p.hs, p.vs)).collect();
-        Chain::new(geo, mi, 1).photo(isa, m, 0, &mut cr, &st, (8, 8), &mut [], &[], &mut c, Pulse::NONE);
-        c.bits()
-    };
-
-    let threshold = scan * 0.785 - 512.0 * pl.len() as f64 * rows as f64 / mcus as f64;
-    let mut best = (threshold, None);
-    let mut runner = best;
-    for &mi in &lineup.rivals[class] {
-        let bits = cost(mi, center);
-        if bits < best.0 {
-            runner = best;
-            best = (bits, Some(mi));
-        } else if bits < runner.0 {
-            runner = (bits, Some(mi));
-        }
-    }
-    let winner = best.1?;
-    if lineup.deep && mcus >= 4 * rows && runner.0 - best.0 < scan * 0.015 {
-        if let Some(other) = runner.1 {
-            let outer = |mi| cost(mi, center / 2) + cost(mi, (3 * center) / 2);
-            if runner.0 + outer(other) < best.0 + outer(winner) {
-                return Some(other);
-            }
-        }
-    }
-    Some(winner)
 }
 
 /// Un archivo abierto.

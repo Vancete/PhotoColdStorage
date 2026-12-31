@@ -1,5 +1,5 @@
 //! Consola e interfaz JSON de la aplicación de escritorio.
-use crate::archive::{self, Opts, Profile, Res};
+use crate::archive::{self, Opts, Res};
 use crate::exif;
 use crate::job::{Event, Job};
 use crate::lang::{self, translate};
@@ -37,12 +37,10 @@ struct Request {
     destination: PathBuf,
     inputs: Vec<PathBuf>,
     files: Vec<(PathBuf, String)>,
-    profile: Profile,
     threads: Option<usize>,
     mini: Option<usize>,
     batch: Option<usize>,
     only: Option<HashSet<usize>>,
-    embed: Option<bool>,
     q95: bool,
     force: bool,
     resume: bool,
@@ -78,8 +76,12 @@ fn parse(args: &[String]) -> Res<Request> {
             "--batch" => r.batch = Some(next()?.parse().map_err(|_| "Tamaño de lote incorrecto")?),
             "-f" => r.force = true,
             "--resume" => r.resume = true,
-            "--embed" => r.embed = Some(true),
-            "--profile" => r.profile = serde_json::from_value(json!(next()?)).map_err(|_| "Perfil no válido")?,
+            // Hasta la 0.7.0 había tres perfiles, y este es el único que queda.
+            "--profile" => {
+                if next()? != "rapid" {
+                    return Err("Ya no hay perfiles. Quita la opción --profile".into());
+                }
+            }
             "--q95" => r.q95 = true,
             "--json" => (),
             // Ya se ha aplicado antes de leer lo demás.
@@ -158,8 +160,7 @@ fn run(mut r: Request, json: bool, bridge: bool) -> Res<()> {
     if r.op == "batches" && (r.force || r.only.is_some()) {
         return Err("La orden batches no admite -f ni --only".into());
     }
-    let mut o =
-        Opts { profile: r.profile, q95: r.q95, force: r.force, resume: r.resume, embed: r.embed, ..Default::default() };
+    let mut o = Opts { q95: r.q95, force: r.force, resume: r.resume, ..Default::default() };
     if let Some(t) = r.threads {
         o.threads = t
     }
@@ -177,9 +178,7 @@ fn run(mut r: Request, json: bool, bridge: bool) -> Res<()> {
         if b.len() > 192 << 20 {
             return Err("Archivo demasiado grande para previsualizar".into());
         }
-        // Las copias de Rápida reparten el error de otra forma.
-        let convert = if o.profile == Profile::Rapid { requant::convert_thrifty } else { requant::convert };
-        let result = convert(&b).filter(|x| x.len() < b.len());
+        let result = requant::convert_thrifty(&b).filter(|x| x.len() < b.len());
         // Enviar únicamente la copia de prueba por la tubería local, sin temporales.
         if let Some(ref data) = result {
             for chunk in data.chunks(48 * 1024) {

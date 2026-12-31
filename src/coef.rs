@@ -480,7 +480,7 @@ unsafe fn plane_g<T: V, C: Coder>(
         if n == 0 {
             continue;
         }
-        if co.full() || !link.wait(t) {
+        if !link.wait(t) {
             return false;
         }
         // --- entradas del tronco
@@ -690,7 +690,6 @@ unsafe fn plane_g<T: V, C: Coder>(
             }
         }
         link.me.store(t + 1, Ordering::Release);
-        co.advance(n);
         link.pulse.add(n);
         if C::DECODING {
             for (b, &(r, c)) in pos.iter().enumerate() {

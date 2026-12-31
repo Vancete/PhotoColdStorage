@@ -342,7 +342,7 @@ unsafe fn plane<T: V, C: Range>(
         if r0 >= r1 {
             continue;
         }
-        if co.full() || !link.wait(t) {
+        if !link.wait(t) {
             return false;
         }
         for start in (r0..r1).step_by(LOT) {
@@ -579,7 +579,6 @@ unsafe fn plane<T: V, C: Range>(
             }
         }
         link.me.store(t + 1, Ordering::Release);
-        co.advance(r1 - r0);
         link.pulse.add(r1 - r0);
     }
     true

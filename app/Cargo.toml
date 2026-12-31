@@ -29,6 +29,7 @@ zeroize = "1.9"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 base64 = "0.22"
 raw-window-handle = "0.6"
+ureq = { version = "2", default-features = false, features = ["tls"] }
 
 [target.'cfg(windows)'.dependencies]
 sha2 = "0.11"

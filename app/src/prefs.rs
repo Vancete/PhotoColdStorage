@@ -1,5 +1,6 @@
 //! Preferencias en un fichero propio del usuario. Nunca incluyen contraseñas.
 use crate::i18n::{self, Lang};
+use crate::update;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -26,13 +27,15 @@ fn seconds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
 pub struct Prefs {
     pub recent: Vec<Recent>,
     pub preview: bool,
-    pub include_model: bool,
     pub remember: bool,
     pub ignore_archives: bool,
     pub threads: usize,
-    pub mode: String,
     /// Código del idioma elegido. Vacío para usar el del sistema.
     pub language: String,
+    /// Preguntar a GitHub si hay una versión nueva, cuándo se hizo y cuál era la última.
+    pub check_updates: bool,
+    pub update_checked: i64,
+    pub latest: String,
     #[serde(skip)]
     pub file: Option<PathBuf>,
 }
@@ -44,12 +47,13 @@ impl Default for Prefs {
         Prefs {
             recent: vec![],
             preview: true,
-            include_model: false,
             remember: true,
             ignore_archives: true,
             threads: cores().min(16),
-            mode: "balanced".into(),
             language: String::new(),
+            check_updates: true,
+            update_checked: 0,
+            latest: String::new(),
             file: None,
         }
     }
@@ -94,6 +98,10 @@ impl Prefs {
     pub fn lang(&self) -> Lang {
         i18n::parse(&self.language).unwrap_or_else(i18n::system)
     }
+    /// La versión publicada, si es más nueva que esta.
+    pub fn update(&self) -> Option<&str> {
+        (self.check_updates && update::newer(&self.latest, update::CURRENT)).then_some(self.latest.as_str())
+    }
     pub fn remember(&mut self, path: &Path, size: u64, files: u64) {
         if !self.remember {
             return;
@@ -124,9 +132,14 @@ mod tests {
         std::fs::write(&f, r#"{"Recent":[{"Path":"C:\\a\\b.pcs","Size":12,"Files":3,"Seen":"2026-12-30T15:46:10.1234567+01:00"}],"Preview":true,"IncludeModel":false,"Remember":true,"IgnoreArchives":false,"Threads":2,"Mode":"dense"}"#).unwrap();
         let mut p = Prefs::read(&f);
         assert_eq!(
-            (p.recent[0].files, p.recent[0].seen, p.ignore_archives, p.mode.as_str()),
-            (3, 1_798_641_970, false, "dense")
+            (p.recent[0].files, p.recent[0].seen, p.ignore_archives, p.check_updates),
+            (3, 1_798_641_970, false, true)
         );
+        assert_eq!(p.update(), None);
+        p.latest = "999.0.0".into();
+        assert_eq!(p.update(), Some("999.0.0"));
+        p.check_updates = false;
+        assert_eq!(p.update(), None);
         p.language = "it".into();
         p.remember(Path::new("C:\\A\\B.pcs"), 20, 4);
         let q = Prefs::read(&f);

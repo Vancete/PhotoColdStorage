@@ -148,7 +148,7 @@ pub const MESSAGES: &[[&str; 5]] = &[
     ["Wrong number of threads", "Falsche Anzahl an Threads", "Nombre de threads incorrect", "Numero di thread non corretto", "Número de hilos incorrecto"],
     ["Wrong size", "Falsche Größe", "Taille incorrecte", "Dimensione non corretta", "Tamaño incorrecto"],
     ["Wrong batch size", "Falsche Teilgröße", "Taille de lot incorrecte", "Dimensione del lotto non corretta", "Tamaño de lote incorrecto"],
-    ["Invalid profile", "Ungültiges Profil", "Profil non valide", "Profilo non valido", "Perfil no válido"],
+    ["There are no profiles any more. Remove the --profile option", "Es gibt keine Profile mehr. Entferne die Option --profile", "Il n’y a plus de profils. Retirez l’option --profile", "Non ci sono più profili. Togli l’opzione --profile", "Ya no hay perfiles. Quita la opción --profile"],
     ["Use a pipe to keep the password off the screen", "Verwende eine Pipe, damit das Passwort nicht am Bildschirm erscheint", "Utilisez un tube pour ne pas afficher le mot de passe à l’écran", "Usa una pipe per non mostrare la password sullo schermo", "Usa una tubería para evitar mostrar la contraseña en pantalla"],
     ["Invalid index", "Ungültige Nummer", "Numéro non valide", "Numero non valido", "Índice no válido"],
     ["Unknown option", "Unbekannte Option", "Option inconnue", "Opzione sconosciuta", "Opción desconocida"],
@@ -210,12 +210,10 @@ pub const COMMANDS: &[Usage] = &[
 ];
 #[rustfmt::skip]
 pub const OPTIONS: &[Usage] = &[
-    Usage("--profile rapid|balanced|dense", ["Compression profile (balanced)", "Komprimierungsprofil (balanced)", "Profil de compression (balanced)", "Profilo di compressione (balanced)", "Perfil de compresión (balanced)"]),
     Usage("--q95", ["Re-encode the JPEGs before archiving (lossy)", "JPEG vor dem Archivieren neu kodieren (verlustbehaftet)", "Réencoder les JPEG avant l’archivage (avec perte)", "Ricodificare i JPEG prima di archiviare (con perdita)", "Recodificar los JPEG antes de archivar (con pérdida)"]),
     Usage("--password-stdin", ["Read the password from piped input, one UTF-8 line", "Passwort aus einer Pipe lesen, eine UTF-8-Zeile", "Lire le mot de passe depuis un tube, une ligne UTF-8", "Leggere la password da una pipe, una riga UTF-8", "Leer la contraseña de una tubería, una línea UTF-8"]),
     Usage("--verify", ["Full verification after creating", "Vollständige Prüfung nach dem Erstellen", "Vérification complète après la création", "Verifica completa dopo la creazione", "Verificación completa después de crear"]),
     Usage("--mini N", ["Thumbnail size, 0 for none (480)", "Größe der Miniaturbilder, 0 für keine (480)", "Taille des miniatures, 0 pour aucune (480)", "Dimensione delle miniature, 0 per nessuna (480)", "Tamaño de las miniaturas, 0 para omitirlas (480)"]),
-    Usage("--embed", ["Always include the networks", "Netze immer beilegen", "Toujours inclure les réseaux", "Includere sempre le reti", "Incluir siempre las redes"]),
     Usage("--only 1,3,7", ["Files by their number in the list", "Dateien nach ihrer Nummer in der Liste", "Fichiers par leur numéro dans la liste", "File in base al numero nell’elenco", "Archivos por su número en la lista"]),
     Usage("--batch N", ["Files per batch (256)", "Dateien pro Teil (256)", "Fichiers par lot (256)", "File per lotto (256)", "Archivos por lote (256)"]),
     Usage("--resume", ["Keep identical files at the destination", "Identische Dateien am Ziel behalten", "Conserver les fichiers identiques à destination", "Conservare i file identici nella destinazione", "Conservar los archivos idénticos del destino"]),

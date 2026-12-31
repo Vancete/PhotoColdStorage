@@ -119,7 +119,6 @@ pub struct Job {
     phase_start: Duration,
     phase: String,
     recode: bool,
-    profile: String,
     done: Option<Value>,
     error: Option<(String, String)>,
     archive: Option<Archive>,
@@ -186,7 +185,6 @@ impl Job {
             phase_start: Duration::ZERO,
             phase: String::new(),
             recode: false,
-            profile: String::new(),
             done: None,
             error: None,
             archive: None,
@@ -337,7 +335,7 @@ impl Job {
             "work" => {
                 self.count = num(e, "files");
                 (self.completed, self.source, self.packed) = (0, 0, 0);
-                let step = match op {
+                let step: String = match op {
                     _ if self.checking && !self.phase.is_empty() => batch_step(&self.phase).into(),
                     _ if self.checking => STEP_HASHES.into(),
                     Op::Quick => STEP_HASHES.into(),
@@ -345,10 +343,7 @@ impl Job {
                     Op::Extract if some => STEP_RESTORE_SOME.into(),
                     Op::Extract => STEP_RESTORE.into(),
                     Op::Copies => STEP_RECODE.into(),
-                    _ => {
-                        let mode = if self.recode { JPEG_RECODED } else { LOSSLESS }.s();
-                        format!("{}   ·   {mode}", crate::collection::profile_name(&self.profile))
-                    }
+                    _ => if self.recode { JPEG_RECODED } else { LOSSLESS }.into(),
                 };
                 self.restart(&step);
             }
@@ -473,7 +468,6 @@ impl App {
             let open = c.filter(|c| c.archive.as_ref().is_some_and(|a| a.path == spec.path));
             spec.password = open.and_then(|c| c.password.clone());
         }
-        let profile = c.map_or("balanced".into(), |c| c.profile.clone());
         let recode = spec.creates() && c.is_some_and(|c| c.recode);
         let files: Vec<_> = match c {
             Some(c) if spec.creates() || spec.op == Op::Copies => {
@@ -481,10 +475,6 @@ impl App {
             }
             _ => vec![],
         };
-        if spec.creates() {
-            self.prefs.mode = profile.clone();
-            self.save_prefs();
-        }
         let only: Vec<_> = spec.selected.iter().map(|p| p.id).collect();
         let exists = |p: &Path| p.is_file();
         let request = json!({
@@ -502,19 +492,17 @@ impl App {
             "destination": spec.destination,
             "files": files,
             "only": if only.is_empty() { Value::Null } else { json!(only) },
-            "profile": profile,
             "q95": recode,
             "batch": if spec.op == Op::Batches { json!(spec.batch) } else { Value::Null },
             "resume": matches!(spec.op, Op::Extract | Op::Copies | Op::Batches),
             "force": spec.op == Op::Create && exists(&spec.path) || spec.op == Op::Gallery && exists(&spec.destination),
             "threads": self.prefs.threads,
             "mini": if self.prefs.preview { 480 } else { 0 },
-            "embed": if self.prefs.include_model { json!(true) } else { Value::Null },
             "lang": LANGS[index()].1,
             "label": BATCH_PREFIX.s(),
         });
         let mut job = Job::new(Kind::Work(spec.clone()), spec.title(), PREPARING.s(), spec.op != Op::Gallery);
-        (job.recode, job.profile) = (recode, profile);
+        job.recode = recode;
         self.begin(ctx, job, Some(request));
     }
     pub fn compare_folder(&mut self, ctx: &Context, folder: PathBuf) {
@@ -530,9 +518,7 @@ impl App {
     }
     pub fn compare(&mut self, ctx: &Context, photo: Arc<Photo>) {
         let Some(path) = photo.path.clone().filter(|_| !self.busy()) else { return };
-        // La copia de muestra es la que daría el perfil elegido.
-        let profile = self.collection.as_ref().map_or("balanced", |c| c.profile.as_str());
-        let r = json!({ "op": "sample", "archive": path, "profile": profile });
+        let r = json!({ "op": "sample", "archive": path });
         self.begin(ctx, Job::new(Kind::Sample(photo), CMP_TITLE.s(), CMP_STEP.s(), false), Some(r));
     }
     pub fn full_photo(&mut self, ctx: &Context, photo: Arc<Photo>) {
@@ -642,7 +628,7 @@ impl App {
                     return self.failed(ctx, job, BAD_INDEX.s());
                 };
                 let size = archive.size;
-                let mut c = Collection::new(std::mem::take(&mut job.photos), Mode::Read, Some(archive), &self.prefs);
+                let mut c = Collection::new(std::mem::take(&mut job.photos), Mode::Read, Some(archive));
                 c.password = key.clone();
                 self.end(ctx);
                 self.show_collection(ctx, c);
@@ -745,7 +731,7 @@ impl App {
                     let folder = if first.is_dir() { Some(first.as_path()) } else { first.parent() };
                     self.default_name = folder.and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned());
                     let mode = if *copies { Mode::Copies } else { Mode::Create };
-                    let c = Collection::new(f.items, mode, None, &self.prefs);
+                    let c = Collection::new(f.items, mode, None);
                     self.end(ctx);
                     self.show_collection(ctx, c);
                 } else {

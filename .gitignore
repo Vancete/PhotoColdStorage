@@ -6,6 +6,7 @@ __pycache__/
 *.user
 *.astra
 *.pcs
+!/tests/archives/*.pcs
 *.rar
 *.pt
 *.coef

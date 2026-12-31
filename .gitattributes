@@ -1,5 +1,6 @@
 * text=auto eol=lf
 *.pcsm binary
+*.pcs binary
 *.bin binary
 *.ttf binary
 *.png binary

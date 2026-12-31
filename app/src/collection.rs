@@ -4,7 +4,6 @@ use crate::art::{Art, Icon};
 use crate::format;
 use crate::i18n::{self, *};
 use crate::photo::{base, Photo};
-use crate::prefs::Prefs;
 use crate::theme::*;
 use crate::thumbs::Thumbs;
 use crate::ui::*;
@@ -75,13 +74,13 @@ impl Folder {
     }
 }
 
-pub fn profile_name(mode: &str) -> &'static str {
-    match mode {
-        "dense" => DENSE,
-        "rapid" => RAPID,
-        _ => BALANCED,
+/// Los archivos de la 0.7.0 podían usar otros dos perfiles, más lentos de leer.
+fn old_profile(name: &str) -> Option<&'static str> {
+    match name {
+        "balanced" => Some(BALANCED.s()),
+        "dense" => Some(DENSE.s()),
+        _ => None,
     }
-    .s()
 }
 
 pub struct Collection {
@@ -104,7 +103,6 @@ pub struct Collection {
     pub notes: HashMap<usize, Difference>,
     previous: Option<Vec<Arc<Photo>>>,
     pub password: Option<zeroize::Zeroizing<String>>,
-    pub profile: String,
     pub recode: bool,
     pub protect: bool,
     /// Carpeta común de los originales, para el título.
@@ -116,7 +114,7 @@ pub struct Collection {
 }
 
 impl Collection {
-    pub fn new(items: Vec<Arc<Photo>>, mode: Mode, archive: Option<Archive>, prefs: &Prefs) -> Self {
+    pub fn new(items: Vec<Arc<Photo>>, mode: Mode, archive: Option<Archive>) -> Self {
         let mut c = Collection {
             mode,
             archive,
@@ -135,11 +133,6 @@ impl Collection {
             notes: HashMap::new(),
             previous: None,
             password: None,
-            profile: if matches!(prefs.mode.as_str(), "rapid" | "dense") {
-                prefs.mode.clone()
-            } else {
-                "balanced".into()
-            },
             recode: false,
             protect: false,
             source: String::new(),
@@ -868,22 +861,6 @@ impl Collection {
         let title = f.take(22.0);
         text(f.ui, title.min, COMPRESSION.s(), semibold(18.0), TEXT, f.w);
         f.gap(19.0);
-        let label = f.take(13.0);
-        text(f.ui, label.min, PROFILE_CAPS.s(), semibold(11.0), FAINT, f.w);
-        f.gap(7.0);
-        for (key, title, detail, tip) in [
-            ("rapid", RAPID, RAPID_SUB, RAPID_TIP),
-            ("balanced", BALANCED, BALANCED_SUB, BALANCED_TIP),
-            ("dense", DENSE, DENSE_SUB, DENSE_TIP),
-        ] {
-            let r = f.take(54.0);
-            if radio(f.ui, r, title.s(), detail.s(), self.profile == key, tip.s()).clicked() {
-                self.profile = key.into();
-            }
-            f.gap(2.0);
-        }
-        f.gap(-2.0);
-        f.rule(17.0);
         let any = self.items.iter().any(|p| p.jpeg());
         let r = f.take(20.0);
         toggle(f.ui, r, RECODE.s(), semibold(13.0), &mut self.recode, any);
@@ -968,7 +945,9 @@ impl Collection {
             1 => N_RECODED_1.f(&["1"]),
             n => N_RECODED_N.f(&[&format::int(n)]),
         };
-        mode = format!("{}  ·  {mode}", profile_name(&a.profile));
+        if let Some(p) = old_profile(&a.profile) {
+            mode = format!("{p}  ·  {mode}");
+        }
         if a.part > 0 && a.total >= a.part {
             mode += &format!("\n{}", PART_OF.f(&[&format::int(a.part), &format::int(a.total)]));
         }
@@ -1037,7 +1016,7 @@ mod tests {
             photo("a/c/tres.mov", 7, 2),
             photo("notas.txt", 1, 9),
         ];
-        Collection::new(v, Mode::Create, None, &Prefs::default())
+        Collection::new(v, Mode::Create, None)
     }
 
     #[test]

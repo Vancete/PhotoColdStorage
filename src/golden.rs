@@ -31,7 +31,7 @@ fn networks() {
         let code = |isa: Isa, data: Option<&[u8]>| -> (Vec<u8>, Vec<Plane>) {
             let mut planes: Vec<Plane> = photo.iter().map(|p| crate::bench::crop(p, 0, p.bh)).collect();
             let stats: Vec<_> = planes.iter().map(coef::stats).collect();
-            let mut sink = Sink::smaller_than(&model.nets, usize::MAX / 4);
+            let mut sink = Sink::new(&model.nets);
             let mut source = Source::new(&model.nets, data.unwrap_or(&[]));
             for (c, stat) in stats.iter().enumerate() {
                 let (before, rest) = planes.split_at_mut(c);

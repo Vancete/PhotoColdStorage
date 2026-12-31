@@ -11,11 +11,13 @@ use crate::prefs::Prefs;
 use crate::theme::{self, *};
 use crate::thumbs::Thumbs;
 use crate::ui::*;
+use crate::update;
 use crate::viewer::Tiles;
 use egui::{pos2, vec2, Align, Color32, Context, Key as K, Modifiers, Rect, Stroke, Ui, ViewportCommand};
 use rfd::FileDialog;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
 pub type Key = zeroize::Zeroizing<String>;
@@ -54,6 +56,8 @@ pub enum Action {
     /// Sin volver a comprobar el espacio.
     Start(Spec),
     Reveal(PathBuf),
+    /// La página de descarga de la versión nueva.
+    Release,
     Review(HashMap<usize, Difference>),
     Filter(String),
     Language(Option<Lang>),
@@ -92,6 +96,9 @@ pub struct App {
     pub thumbs: Thumbs,
     pub(crate) tiles: Tiles,
     pub(crate) art: Art,
+    /// Consulta de la última versión en marcha y cuándo empezó.
+    update: Option<Receiver<String>>,
+    asked: i64,
     system: Option<System>,
     pub(crate) testing: bool,
     /// Respuestas a los diálogos de ficheros durante las pruebas.
@@ -158,6 +165,8 @@ impl App {
             thumbs: Thumbs::new(ctx),
             tiles: Tiles::default(),
             art: Art::default(),
+            update: None,
+            asked: 0,
             system: (!launch.testing).then(|| System::new(window_handle(cc))),
             testing: launch.testing,
             answers: VecDeque::new(),
@@ -418,6 +427,13 @@ impl App {
                     }
                 }
             }
+            Action::Release => {
+                if !self.testing {
+                    if let Err(e) = crate::platform::browse(update::LATEST) {
+                        self.error(ctx, &e.to_string());
+                    }
+                }
+            }
             Action::Review(notes) => {
                 self.dismiss(ctx);
                 if let Some(c) = &mut self.collection {
@@ -439,8 +455,9 @@ impl App {
             Action::SaveSettings(p) => {
                 self.prefs = Prefs {
                     recent: std::mem::take(&mut self.prefs.recent),
-                    mode: self.prefs.mode.clone(),
                     language: self.prefs.language.clone(),
+                    update_checked: self.prefs.update_checked,
+                    latest: std::mem::take(&mut self.prefs.latest),
                     ..*p
                 };
                 if !self.prefs.remember {
@@ -460,6 +477,28 @@ impl App {
                 }
             }
             _ => (),
+        }
+    }
+
+    /// Consulta la última versión cuando toca y recoge la respuesta. Sin conexión no se dice nada.
+    fn look_for_update(&mut self, ctx: &Context) {
+        use std::sync::mpsc::TryRecvError;
+        if let Some(rx) = &self.update {
+            match rx.try_recv() {
+                Ok(v) => {
+                    (self.prefs.latest, self.prefs.update_checked) = (v, self.asked);
+                    self.save_prefs();
+                    self.update = None;
+                }
+                Err(TryRecvError::Disconnected) => self.update = None,
+                Err(TryRecvError::Empty) => (),
+            }
+            return;
+        }
+        let now = chrono::Utc::now().timestamp();
+        if !self.testing && self.prefs.check_updates && update::due(self.prefs.update_checked.max(self.asked), now) {
+            self.asked = now;
+            self.update = Some(update::check(ctx));
         }
     }
 
@@ -563,6 +602,7 @@ impl App {
         }
         self.tiles.next_frame();
         self.poll(&ctx);
+        self.look_for_update(&ctx);
         self.thumbs.update(&ctx);
         self.close_request(&ctx, frame);
         self.keys(&ctx);
@@ -659,6 +699,16 @@ impl App {
         right -= w;
         if b.show(ui, at(right, w)).clicked() {
             out.push(Action::PickArchive { check: false });
+        }
+        if let Some(v) = self.prefs.update() {
+            let s = UPDATE.f(&[v]);
+            let b = Button { radius: 13, ..Button::new(&s) }.primary().size(12.0).pad(13.0, 5.0);
+            let b = b.tip(UPDATE_TIP.f(&[update::CURRENT]));
+            let w = b.measure(ui).x;
+            right -= w + 10.0;
+            if b.show(ui, Rect::from_min_size(pos2(right, y - 13.0), vec2(w, 26.0))).clicked() {
+                out.push(Action::Release);
+            }
         }
 
         if let Some(c) = &self.collection {

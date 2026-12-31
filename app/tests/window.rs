@@ -10,7 +10,6 @@ use pcs_app::i18n::{Lang, LANGS};
 use pcs_app::jobs::{Op, Spec};
 use pcs_app::photo::{uid, Photo};
 use pcs_app::platform::Volume;
-use pcs_app::prefs::Prefs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -44,15 +43,25 @@ fn library() -> Collection {
         part: 0,
         total: 0,
     };
-    Collection::new(items, Mode::Read, Some(a), &Prefs::default())
+    Collection::new(items, Mode::Read, Some(a))
 }
 
 #[test]
 fn inicio_ajustes_y_carpetas() {
     let mut t = Tour::new(Lang::Es, SIZE);
     t.shot("inicio");
+    assert!(!t.has("Versión 999.0.0 disponible"));
+    t.app().prefs.latest = "999.0.0".into();
+    t.settle();
+    t.shot("version");
+    t.click("Versión 999.0.0 disponible");
+    assert!(t.app().modal.is_none());
     t.key(CTRL, Key::Comma);
     t.shot("ajustes");
+    t.click("Buscar versiones nuevas");
+    t.click("Guardar ajustes");
+    assert!(!t.has("Versión 999.0.0 disponible") && t.app().prefs.latest == "999.0.0");
+    t.key(CTRL, Key::Comma);
     // Cerrar con la X descarta los cambios sin guardar.
     t.click("Guardar miniaturas");
     t.click("Cerrar   ·   Esc");
@@ -150,7 +159,7 @@ fn coleccion_y_archivo() {
     t.shot("busqueda");
     t.key(NONE, Key::Escape);
     let items = t.app().collection.as_ref().unwrap().items.clone();
-    t.app().collection = Some(Collection::new(items, Mode::Copies, None, &Prefs::default()));
+    t.app().collection = Some(Collection::new(items, Mode::Copies, None));
     t.shot("copias");
     t.act(Action::Discard);
     assert!(t.app().collection.is_none());
@@ -158,7 +167,6 @@ fn coleccion_y_archivo() {
     let file = root.at("Álbum.pcs");
     t.answer(&root.at("Galería"));
     t.key(Modifiers::COMMAND | Modifiers::SHIFT, Key::O);
-    t.click("Rápida");
     t.answer(&file);
     t.click("Crear archivo (18)…");
     assert!(t.notice_text().contains("Archivo creado y comprobado"), "{}", t.notice_text());
@@ -267,7 +275,6 @@ fn crear_extraer_y_comparar() {
     let mut t = Tour::new(Lang::Es, SIZE);
     t.answer(&src);
     t.click("Elegir carpeta");
-    t.click("Rápida");
     t.app().fake_volume = Some(Volume { free: 1_000_000, fat: false });
     let vault = root.at("ensayo.pcs");
     t.answer(&vault);
@@ -299,8 +306,7 @@ fn crear_extraer_y_comparar() {
     }
     same(&out, &src);
 
-    // Copias sueltas y archivo recodificado. Lo extraído es idéntico a las copias, salvo en Rápida, que
-    // reparte el mismo error de otra forma.
+    // Copias sueltas y archivo recodificado. Lo extraído es idéntico a las copias.
     let copies = root.at("copias");
     std::fs::create_dir(&copies).unwrap();
     t.answer(&src);
@@ -312,7 +318,6 @@ fn crear_extraer_y_comparar() {
     t.click("Listo");
     t.answer(&src);
     t.act(Action::PickSource { folder: true, fresh: true, copies: false });
-    t.click("Equilibrada");
     t.click("Recodificar");
     let reduced = root.at("recodificado.pcs");
     t.answer(&reduced);
@@ -351,7 +356,6 @@ fn lotes_y_contrasena() {
     let mut t = Tour::new(Lang::Es, SIZE);
     t.answer(&src);
     t.click("Elegir carpeta");
-    t.click("Rápida");
     t.click("Recodificar");
     t.click("Crear por lotes…");
     t.shot("lotes");
@@ -420,6 +424,8 @@ fn pausar_cancelar_y_cerrar() {
         photo(&src.join(format!("foto {i:02}.jpg")), 1400 + i, 900, 96, 0);
     }
     let mut t = Tour::new(Lang::Es, SIZE);
+    // Con un hilo da tiempo a pausar.
+    t.app().prefs.threads = 1;
     t.answer(&src);
     t.click("Elegir carpeta");
     let file = root.at("cancelado.pcs");
@@ -459,6 +465,7 @@ fn todos_los_idiomas() {
         t.key(CTRL, Key::Comma);
         t.shot(&format!("{code}-ajustes"));
         t.key(NONE, Key::Escape);
+        t.app().prefs.latest = "999.0.0".into();
         t.answer(&src);
         t.act(Action::PickSource { folder: true, fresh: true, copies: false });
         t.app().collection.as_mut().unwrap().recode = true;

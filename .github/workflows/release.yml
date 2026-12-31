@@ -83,9 +83,9 @@ jobs:
           cp app/assets/images/cover.jpg cross
           cd cross
           TZ=UTC touch -t 202601010000 cover.jpg
-          for profile in rapid balanced dense; do
-            "$cli" a "$RUNNER_OS-$profile.pcs" cover.jpg --profile $profile
-            "$cli" t "$RUNNER_OS-$profile.pcs"
+          for mode in lossless q95; do
+            "$cli" a "$RUNNER_OS-$mode.pcs" cover.jpg $([ $mode = q95 ] && echo --q95)
+            "$cli" t "$RUNNER_OS-$mode.pcs"
           done
 
       - name: Try the app (macOS)
@@ -98,7 +98,7 @@ jobs:
           kill -0 $!
           kill $!
           # The way Finder opens an archive with a double-click.
-          open -a "$PWD/check/Photo Cold Storage.app" cross/macOS-balanced.pcs
+          open -a "$PWD/check/Photo Cold Storage.app" cross/macOS-lossless.pcs
           sleep 8
           screencapture -x shots/archive.png || true
           pkill -x PhotoColdStorage
@@ -173,22 +173,22 @@ jobs:
           cp app/assets/images/cover.jpg cross
           cd cross
           TZ=UTC touch -t 202601010000 cover.jpg
-          for profile in rapid balanced dense; do
-            "$cli" a intel-$profile.pcs cover.jpg --profile $profile
-            cmp intel-$profile.pcs macOS-$profile.pcs
-            cmp intel-$profile.pcs Windows-$profile.pcs
-            "$cli" t macOS-$profile.pcs
+          for mode in lossless q95; do
+            "$cli" a intel-$mode.pcs cover.jpg $([ $mode = q95 ] && echo --q95)
+            cmp intel-$mode.pcs macOS-$mode.pcs
+            cmp intel-$mode.pcs Windows-$mode.pcs
           done
+          for file in macOS-*.pcs ../tests/archives/*.pcs; do "$cli" t "$file"; done
           # And as a processor without AVX2.
           pids=()
-          for profile in rapid balanced dense; do
-            PCS_ISA=scalar "$cli" t macOS-$profile.pcs & pids+=($!)
+          for file in macOS-*.pcs ../tests/archives/*.pcs; do
+            PCS_ISA=scalar "$cli" t "$file" & pids+=($!)
           done
           for pid in "${pids[@]}"; do wait "$pid"; done
       - name: Try the app
         run: |
           mkdir shots
-          "check/Photo Cold Storage.app/Contents/MacOS/PhotoColdStorage" "$PWD/cross/macOS-balanced.pcs" &
+          "check/Photo Cold Storage.app/Contents/MacOS/PhotoColdStorage" "$PWD/tests/archives/0.7.0-balanced.pcs" &
           sleep 10
           screencapture -x shots/archive.png || true
           kill -0 $!

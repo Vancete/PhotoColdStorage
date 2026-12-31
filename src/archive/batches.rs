@@ -50,11 +50,11 @@ fn add(dst: &mut Summary, src: &Summary) -> Res<()> {
     Ok(())
 }
 
-fn existing(file: &Path, batch: Batch, files: &[(PathBuf, String)], o: &Opts, job: &Job) -> Res<Summary> {
+fn existing(file: &Path, batch: Batch, files: &[(PathBuf, String)], job: &Job) -> Res<Summary> {
     batch.notify(job, "sources");
     let a = open_with_password(file, false, job.password())?;
     if a.batch != Some(batch)
-        || a.profile != o.profile
+        || a.profile != Profile::Rapid
         || a.ent.len() != files.len()
         || a.ent.iter().zip(files).any(|(entry, (_, name))| entry.path != *name)
     {
@@ -147,7 +147,9 @@ pub fn batch_create(
     let total = files.len().div_ceil(cap);
     let mut names = HashSet::new();
     let mut digest = blake3::Hasher::new();
-    let options = (cap, o.profile, o.q95, o.mini, o.embed);
+    // Los mismos datos que en la 0.7.0, que guardaba el perfil y si se incluían las redes: así se puede
+    // terminar una serie de Rápida empezada con ella.
+    let options = (cap, Profile::Rapid, o.q95, o.mini, None::<bool>);
     digest.update(&serde_json::to_vec(&options).map_err(|e| e.to_string())?);
     let err = |e: std::io::Error| e.to_string();
     for (path, name) in &files {
@@ -189,10 +191,10 @@ pub fn batch_create(
     let mut found = Vec::new();
     let mut summary = Summary::default();
     for (k, chunk) in files.chunks(cap).enumerate() {
-        let batch = Batch { part: k + 1, total, series, capacity: cap, mini: o.mini, recode95: o.q95, embed: o.embed };
+        let batch = Batch { part: k + 1, total, series, capacity: cap, mini: o.mini, recode95: o.q95, embed: None };
         let path = paths::target(root, &filename(label, k + 1), o.resume)?;
         if path.try_exists().map_err(err)? {
-            add(&mut summary, &existing(&path, batch, chunk, o, job)?)?;
+            add(&mut summary, &existing(&path, batch, chunk, job)?)?;
             found.push((batch, path));
         } else {
             pending.push((batch, path, chunk));

@@ -61,6 +61,7 @@ pub struct Button<'a> {
     pub size: f32,
     pub gap: f32,
     pub pad: Vec2,
+    pub radius: u8,
     pub fill: Option<Color32>,
     pub border: Option<Color32>,
     pub color: Option<Color32>,
@@ -78,6 +79,7 @@ impl<'a> Button<'a> {
             size: 13.0,
             gap: 9.0,
             pad: vec2(16.0, 10.0),
+            radius: 9,
             fill: None,
             border: None,
             color: None,
@@ -158,7 +160,7 @@ impl<'a> Button<'a> {
         };
         let (fill, color) = (self.fill.unwrap_or(fill), self.color.unwrap_or(color));
         let border = if r.has_focus() { ACCENT } else { self.border.unwrap_or(border) };
-        let radius = CornerRadius::same(9);
+        let radius = CornerRadius::same(self.radius);
         p.rect(rect, radius, fill, Stroke::new(1.0, border), StrokeKind::Inside);
         if self.enabled {
             if r.is_pointer_button_down_on() {
@@ -221,34 +223,6 @@ pub fn toggle(ui: &mut Ui, rect: Rect, label: &str, font: FontId, on: &mut bool,
     } else {
         r
     }
-}
-
-/// Opción de perfil: título y explicación con su círculo.
-pub fn radio(ui: &mut Ui, rect: Rect, title: &str, detail: &str, on: bool, tip: &str) -> Response {
-    let r = ui.interact(rect, ui.id().with(("radio", title)), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, on, title));
-    let p = ui.painter();
-    if on {
-        p.rect(
-            rect,
-            7.0,
-            alpha(0x3f, 0xb8, 0xd6, 0x17),
-            Stroke::new(1.0, Color32::from_rgb(0x36, 0x6d, 0x7d)),
-            StrokeKind::Inside,
-        );
-    } else if r.hovered() || r.has_focus() {
-        p.rect_filled(rect, 7.0, RAISED);
-    }
-    let c = pos2(rect.left() + 19.0, rect.center().y);
-    p.circle_stroke(c, 7.25, Stroke::new(1.5, if on { ACCENT } else { Color32::from_rgb(0x64, 0x70, 0x78) }));
-    if on {
-        p.circle_filled(c, 4.0, ACCENT);
-    }
-    let (x, w) = (rect.left() + 37.0, rect.width() - 47.0);
-    let top = rect.center().y - (line_height(14.0) + 3.0 + line_height(12.0)) / 2.0;
-    text(ui, pos2(x, top), title, semibold(14.0), if on { TEXT } else { SUB }, w);
-    text(ui, pos2(x, top + line_height(14.0) + 3.0), detail, regular(12.0), SUB, w);
-    r.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(egui::RichText::new(tip).size(12.0))
 }
 
 /// Campo de texto sin marco propio dentro de un recuadro redondeado.

@@ -52,6 +52,29 @@ pub fn reveal(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Abre una página en el navegador del usuario.
+pub fn browse(url: &str) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use windows::core::{w, HSTRING};
+        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
+        // Hasta 32 son errores.
+        if r.0 as usize > 32 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    }
+    #[cfg(unix)]
+    {
+        let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        let mut child = std::process::Command::new(program).arg(url).spawn()?;
+        std::thread::spawn(move || child.wait());
+        Ok(())
+    }
+}
+
 /// La carpeta existente más próxima, porque el destino puede no estar creado.
 fn nearest(path: &Path) -> Option<PathBuf> {
     path.ancestors().find(|p| p.is_dir()).map(Path::to_owned)

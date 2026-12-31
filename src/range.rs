@@ -9,11 +9,6 @@ pub const TOTAL: u32 = 1 << BITS;
 /// Mismo recorrido para guardar, leer o medir. `lo` y `hi` acotan el símbolo.
 pub trait Range {
     const DECODING: bool;
-    /// La foto ya ocupa más que el JPEG que debe recuperar.
-    fn full(&self) -> bool {
-        false
-    }
-    fn advance(&mut self, _blocks: usize) {}
     fn put(&mut self, lo: u32, hi: u32);
     /// Posición acumulada del próximo símbolo. Solo al leer.
     fn peek(&mut self) -> u32 {
@@ -27,17 +22,11 @@ pub struct Writer {
     low: u64,
     range: u64,
     pub out: Vec<u8>,
-    limit: usize,
-    pub blocks: u64,
 }
 
 impl Writer {
     pub fn new() -> Self {
-        Writer { low: 0, range: u64::MAX, out: vec![], limit: usize::MAX, blocks: 0 }
-    }
-    /// El cierre consume otros ocho bytes.
-    pub fn smaller_than(total: usize) -> Self {
-        Self { limit: total.saturating_sub(8), ..Self::new() }
+        Writer { low: 0, range: u64::MAX, out: vec![] }
     }
     #[cold]
     fn carry(&mut self) {
@@ -76,12 +65,6 @@ impl Default for Writer {
 
 impl Range for Writer {
     const DECODING: bool = false;
-    fn full(&self) -> bool {
-        self.out.len() >= self.limit
-    }
-    fn advance(&mut self, blocks: usize) {
-        self.blocks += blocks as u64
-    }
     #[inline(always)]
     fn put(&mut self, lo: u32, hi: u32) {
         debug_assert!(lo < hi && hi <= TOTAL);

@@ -17,11 +17,11 @@ For Windows and Mac: no cloud, no account and no subscription.
 </p>
 
 <p align="center">
-<img src="docs/images/collection.webp" width="860" alt="A collection of 16 photos about to be archived: their thumbnails on the left, and on the right the Fast, Balanced and Maximum profiles, Re-encode and Protect with a password">
+<img src="docs/images/collection.webp" width="860" alt="A collection of 16 photos about to be archived: their thumbnails on the left, and on the right the options: Re-encode, Protect with a password and Create in batches">
 </p>
 
-Photos from a camera hardly shrink in a ZIP: they are compressed already. Photo Cold Storage undoes that compression and does it again with small
-neural networks trained on photos. The result is a single **.pcs** archive, about a quarter smaller than the photos. When you extract them, every
+Photos from a camera hardly shrink in a ZIP: they are compressed already. Photo Cold Storage undoes that compression and does it again with a small
+neural network trained on photos. The result is a single **.pcs** archive, about a quarter smaller than the photos. When you extract them, every
 file comes back identical, down to the last byte.
 
 It is meant for the photos you want to keep and seldom open: the trips, the weddings and the sessions that fill up a disk.
@@ -33,7 +33,7 @@ It is meant for the photos you want to keep and seldom open: the trips, the wedd
 **Your photos, smaller**
 
 - **Lossless by default.** Name, folder, date, EXIF and every byte of the photo are kept, and checked when you extract it.
-- **Three profiles**: Fast, Balanced and Maximum. They all give back the same photos; what changes is the size and the time.
+- **Quick, and photo by photo**: a session of 130 photos takes about half a minute, and any of them can be opened on its own.
 - **Re-encode**, if you can give up a little quality: the archive ends up at about a third of the size. The metadata is kept, and
   you can compare any photo with its copy, side by side and zoomed in, before you decide.
 - **Everything in the folder fits**: videos, RAW files and anything else go into the same archive, and exact duplicates are stored once.
@@ -54,37 +54,30 @@ It is meant for the photos you want to keep and seldom open: the trips, the wedd
 
 **At home on your computer**
 
-- **Everything runs on it.** The app doesn't connect to the internet, and it doesn't need a graphics card.
+- **Everything runs on it.** Your photos never leave it, and it doesn't need a graphics card. The only connection the app makes is to ask GitHub, every
+  12 hours at most, if there is a new version, and you can turn it off in Settings.
 - **English, German, French, Italian and Spanish.**
 - **On Windows**, a right-click menu for folders and photos. **On Mac**, one app for Apple silicon and Intel.
 - **From the command line** too, with `pcs-cli`.
 
 <p align="center">
-<img src="docs/images/compare.webp" width="700" alt="A photo of a cat at 100 %, split by a line: the original on the left and the re-encoded copy, 36 % smaller, on the right">
+<img src="docs/images/compare.webp" width="700" alt="A photo of a cat at 100 %, split by a line: the original on the left and the re-encoded copy, 40 % smaller, on the right">
 </p>
 
 ## How much it saves
 
 71 public photos from 18 different cameras, 899 MB in all, on a PC with 16 threads:
 
-| | Lossless | With Re-encode | Time, lossless |
-| --- | --- | --- | --- |
-| **Fast** | 638 MB · 29 % smaller | 322 MB · 64 % smaller | 9 seconds |
-| **Balanced** | 643 MB · 28 % smaller | 325 MB · 64 % smaller | 2 minutes |
-| **Maximum** | 642 MB · 29 % smaller | 325 MB · 64 % smaller | 2 and a half minutes |
+| | Size | Time |
+| --- | --- | --- |
+| **Lossless** | 638 MB · 29 % smaller | 10 seconds |
+| **With Re-encode** | 322 MB · 64 % smaller | 11 seconds |
 
 WinRAR leaves the same photos 1.5 % smaller.
 
-Balanced and Maximum are heavy work for the processor, and the time depends on it: with one test photo, a virtual Apple M1 on GitHub took between 3.5 and 6.5 times as long as that PC.
-Fast is quick everywhere.
+47 of those photos also helped to train the network. The other 24, which it had never seen, shrink just as much: 29 %, and 65 % with Re-encode.
 
-**It depends on the camera.** Part of the networks was trained on photos from a Fujifilm X-E5, and there they do better: a session of 130 photos went from
-3.12 GB to 2.11 GB with Balanced (33 % smaller) and to 2.07 GB with Maximum. That is the best case, since pieces of those same photos were used
-to train them.
-
-**Which one to choose?** Fast is enough for most collections, and any photo can be opened on its own in a moment. Balanced and Maximum are worth the wait for long
-sessions from one camera, above all without Re-encode: the 130 photos of that session take 2.26 GB with Fast. In exchange, with those two a photo may need the
-ones before it to be rebuilt first, and in Maximum that can take minutes.
+A session of 130 photos from a Fujifilm X-E5 went from 3.12 GB to 2.26 GB, and to 0.93 GB with Re-encode. Pieces of some of them were used for training too.
 
 ## Install
 
@@ -100,7 +93,7 @@ The app isn't signed by a publisher that Windows and macOS know, so both will wa
 - **Windows**: *More info › Run anyway*.
 - **macOS**: try to open it once, then go to *System Settings › Privacy & Security* and press *Open Anyway*.
 
-After that, drop a folder on the window, choose a profile and press **Create archive**.
+After that, drop a folder on the window and press **Create archive**.
 
 ## What it doesn't do
 
@@ -112,6 +105,9 @@ After that, drop a folder on the window, choose a profile and press **Create arc
 
 **To open a .pcs you need this program**: the networks that rebuild the photos are inside it, not in the archive. Keep the installer
 next to your archives, or the ZIP, which needs no installation.
+
+**Archives from 0.7.0** open as always, also those made with its Balanced and Maximum profiles, which no longer exist. It doesn't work the other way round: 0.7.0
+can't open the new ones.
 
 ## From the command line
 
@@ -126,7 +122,7 @@ pcs-cli compare trip.pcs "Spring trip"      # check a folder against it
 
 ## To know more
 
-- [How it works](docs/format.md): the archive format, the profiles and the networks.
+- [How it works](docs/format.md): the archive format and the networks.
 - [Building it](docs/building.md) on Windows and Mac.
 
 ## Licence
