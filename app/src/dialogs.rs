@@ -372,7 +372,6 @@ impl Settings {
         heading(f, SETTINGS.s(), "", out);
         self.language(f, live, out);
         let p = &mut self.prefs;
-        f.toggle(SET_PREVIEW.s(), SET_PREVIEW_TIP.s(), &mut p.preview, true);
         f.toggle(SET_IGNORE.s(), SET_IGNORE_TIP.s(), &mut p.ignore_archives, true);
         f.toggle(SET_REMEMBER.s(), "", &mut p.remember, true);
         f.toggle(SET_UPDATES.s(), SET_UPDATES_TIP.s(), &mut p.check_updates, true);
@@ -407,40 +406,12 @@ impl Settings {
     fn language(&mut self, f: &mut Flow, live: &Prefs, out: &mut Vec<Action>) {
         f.gap(8.0);
         let r = f.take(32.0);
-        text_mid(f.ui, r.left_center(), LANGUAGE.s(), regular(14.0), TEXT, r.width() - 200.0, Align::Min);
         let name = |l: Lang| LANGS.iter().find(|x| x.0 == l).map_or("", |x| x.2);
         let auto = LANGUAGE_AUTO.f(&[name(system())]);
+        let all: Vec<_> =
+            std::iter::once((None, auto.as_str())).chain(LANGS.iter().map(|l| (Some(l.0), l.2))).collect();
         let chosen = parse(&live.language);
-        let current = chosen.map_or(auto.as_str(), name);
-        let mut b = Button { gap: 9.0, ..Button::new(current) }.pad(13.0, 6.0);
-        b.tail = Some(("chevron-down", 13.0));
-        let w = b.measure(f.ui).x;
-        let resp = b.show(f.ui, Rect::from_min_max(pos2(r.right() - w, r.top()), r.max));
-        let popup = egui::Popup::menu(&resp).align(egui::RectAlign::BOTTOM_END).gap(5.0);
-        let frame = egui::Frame::NONE
-            .fill(Color32::from_rgb(0x27, 0x2d, 0x30))
-            .stroke(Stroke::new(1.0, Color32::from_rgb(0x3b, 0x43, 0x48)));
-        popup.frame(frame.corner_radius(9).inner_margin(5).shadow(f.ui.visuals().popup_shadow)).show(|ui| {
-            let all = std::iter::once((None, auto.as_str())).chain(LANGS.iter().map(|l| (Some(l.0), l.2)));
-            let w = all.clone().map(|l| text_width(ui, l.1, semibold(13.0))).fold(0.0, f32::max) + 48.0;
-            for (l, name) in all {
-                let (r, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
-                resp.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, l == chosen, name)
-                });
-                if resp.hovered() || resp.has_focus() {
-                    ui.painter().rect_filled(r, 6.0, alpha(255, 255, 255, 0x14));
-                }
-                text_mid(ui, pos2(r.left() + 10.0, r.center().y), name, regular(13.0), TEXT, w, Align::Min);
-                if l == chosen {
-                    crate::icons::paint(ui, ui.painter(), "check", pos2(r.right() - 16.0, r.center().y), 14.0, ACCENT);
-                }
-                if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    out.push(Action::Language(l));
-                    ui.close();
-                }
-            }
-        });
+        out.extend(dropdown(f.ui, r, LANGUAGE.s(), regular(14.0), &all, chosen).map(Action::Language));
         f.gap(5.0);
     }
     fn windows_11(&mut self, f: &mut Flow) {

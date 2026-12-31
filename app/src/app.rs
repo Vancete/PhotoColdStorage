@@ -61,6 +61,8 @@ pub enum Action {
     Review(HashMap<usize, Difference>),
     Filter(String),
     Language(Option<Lang>),
+    /// Lado mayor de las miniaturas, o 0 para no guardarlas.
+    Thumbnails(u32),
     SaveSettings(Box<Prefs>),
     Dismiss,
     /// Cerrar el diálogo y hacer otra cosa.
@@ -452,6 +454,10 @@ impl App {
                 }
                 ctx.request_repaint();
             }
+            Action::Thumbnails(side) => {
+                self.prefs.thumbnails = side;
+                self.save_prefs();
+            }
             Action::SaveSettings(p) => {
                 self.prefs = Prefs {
                     recent: std::mem::take(&mut self.prefs.recent),
@@ -639,7 +645,7 @@ impl App {
                 {
                     c.keys(&child);
                 }
-                c.ui(&mut child, &mut self.thumbs, &mut self.art, &mut out);
+                c.ui(&mut child, self.prefs.thumbnails, &mut self.thumbs, &mut self.art, &mut out);
             }
             _ => self.home(&mut child, &mut out),
         }

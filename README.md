@@ -17,7 +17,7 @@ For Windows and Mac: no cloud, no account and no subscription.
 </p>
 
 <p align="center">
-<img src="docs/images/collection.webp" width="860" alt="A collection of 16 photos about to be archived: their thumbnails on the left, and on the right the options: Re-encode, Protect with a password and Create in batches">
+<img src="docs/images/collection.webp" width="860" alt="A collection of 16 photos about to be archived: their thumbnails on the left, and on the right the options: Thumbnails, Re-encode, Protect with a password and Create in batches">
 </p>
 
 Photos from a camera hardly shrink in a ZIP: they are compressed already. Photo Cold Storage undoes that compression and does it again with a small
@@ -40,7 +40,7 @@ It is meant for the photos you want to keep and seldom open: the trips, the wedd
 
 **Without extracting anything**
 
-- **Open the archive and look**: thumbnails, a viewer with zoom, and the camera, lens and settings of each photo.
+- **Open the archive and look**: thumbnails in the size you choose, a viewer with zoom, and the camera, lens and settings of each photo.
 - **Search** by name, folder, camera or date, and extract only the photos you want.
 - **Compare it with a folder** to know if a copy on another disk is still complete.
 - **Export a gallery**: a web page with the thumbnails, to browse the archive without the app.

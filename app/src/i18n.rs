@@ -114,6 +114,12 @@ texts! {
 
     // Panel de creación
     COMPRESSION: "Compression" | "Komprimierung" | "Compression" | "Compressione" | "Compresión";
+    THUMBS: "Thumbnails" | "Miniaturbilder" | "Miniatures" | "Miniature" | "Miniaturas";
+    THUMBS_TIP: "Lets you browse the photos without extracting the archive." | "So kannst du die Fotos ansehen, ohne das Archiv zu entpacken." | "Permet de parcourir les photos sans extraire l’archive." | "Permette di sfogliare le foto senza estrarre l’archivio." | "Permite explorar las fotos sin extraer el archivo.";
+    THUMBS_NONE: "None" | "Keine" | "Aucune" | "Nessuna" | "Sin";
+    THUMBS_SMALL: "Small (360p)" | "Klein (360p)" | "Petites (360p)" | "Piccole (360p)" | "Pequeño (360p)";
+    THUMBS_MEDIUM: "Medium (480p)" | "Mittel (480p)" | "Moyennes (480p)" | "Medie (480p)" | "Mediano (480p)";
+    THUMBS_LARGE: "Large (720p)" | "Groß (720p)" | "Grandes (720p)" | "Grandi (720p)" | "Grande (720p)";
     BALANCED: "Balanced" | "Ausgewogen" | "Équilibrée" | "Bilanciata" | "Equilibrada";
     DENSE: "Maximum" | "Maximal" | "Maximale" | "Massima" | "Máxima";
     RECODE: "Re-encode" | "Neu kodieren" | "Réencoder" | "Ricodifica" | "Recodificar";
@@ -196,8 +202,6 @@ texts! {
     // Ajustes
     LANGUAGE: "Language" | "Sprache" | "Langue" | "Lingua" | "Idioma";
     LANGUAGE_AUTO: "System ({0})" | "System ({0})" | "Système ({0})" | "Sistema ({0})" | "Sistema ({0})";
-    SET_PREVIEW: "Save thumbnails" | "Miniaturbilder speichern" | "Enregistrer les miniatures" | "Salva miniature" | "Guardar miniaturas";
-    SET_PREVIEW_TIP: "Lets you browse the photos without extracting the archive." | "So kannst du die Fotos ansehen, ohne das Archiv zu entpacken." | "Permet de parcourir les photos sans extraire l’archive." | "Permette di sfogliare le foto senza estrarre l’archivio." | "Permite explorar las fotos sin extraer el archivo.";
     SET_IGNORE: "Skip compressed files when adding folders" | "Komprimierte Dateien beim Hinzufügen von Ordnern auslassen" | "Ignorer les fichiers compressés en ajoutant des dossiers" | "Ignora i file compressi quando aggiungi cartelle" | "Omitir archivos comprimidos al añadir carpetas";
     SET_IGNORE_TIP: "Leaves out .rar, .zip, .7z and .pcs. You can add them separately." | "Lässt .rar, .zip, .7z und .pcs aus. Du kannst sie einzeln hinzufügen." | "Laisse de côté .rar, .zip, .7z et .pcs. Vous pouvez les ajouter séparément." | "Esclude .rar, .zip, .7z e .pcs. Puoi aggiungerli separatamente." | "Evita incluir .rar, .zip, .7z, .pcs. Puedes añadirlos por separado.";
     SET_UPDATES: "Look for new versions" | "Nach neuen Versionen suchen" | "Chercher les nouvelles versions" | "Cerca nuove versioni" | "Buscar versiones nuevas";

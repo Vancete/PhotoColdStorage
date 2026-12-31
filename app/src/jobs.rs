@@ -497,7 +497,7 @@ impl App {
             "resume": matches!(spec.op, Op::Extract | Op::Copies | Op::Batches),
             "force": spec.op == Op::Create && exists(&spec.path) || spec.op == Op::Gallery && exists(&spec.destination),
             "threads": self.prefs.threads,
-            "mini": if self.prefs.preview { 480 } else { 0 },
+            "mini": self.prefs.thumbnails,
             "lang": LANGS[index()].1,
             "label": BATCH_PREFIX.s(),
         });

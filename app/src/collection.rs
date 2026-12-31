@@ -4,6 +4,7 @@ use crate::art::{Art, Icon};
 use crate::format;
 use crate::i18n::{self, *};
 use crate::photo::{base, Photo};
+use crate::prefs::THUMBNAIL_SIDES;
 use crate::theme::*;
 use crate::thumbs::Thumbs;
 use crate::ui::*;
@@ -464,10 +465,11 @@ impl Collection {
     }
 
     // ------------------------------------------------------------ dibujo
-    pub fn ui(&mut self, ui: &mut Ui, thumbs: &mut Thumbs, art: &mut Art, out: &mut Vec<Action>) {
+    /// `side` es el lado mayor de las miniaturas que se guardarán.
+    pub fn ui(&mut self, ui: &mut Ui, side: u32, thumbs: &mut Thumbs, art: &mut Art, out: &mut Vec<Action>) {
         let r = ui.max_rect();
-        let side = Rect::from_min_max(pos2(r.right() - 315.0, r.top()), r.max);
-        let main = Rect::from_min_max(r.min + vec2(27.0, 22.0), pos2(side.left() - 14.0, r.bottom() - 12.0));
+        let panel = Rect::from_min_max(pos2(r.right() - 315.0, r.top()), r.max);
+        let main = Rect::from_min_max(r.min + vec2(27.0, 22.0), pos2(panel.left() - 14.0, r.bottom() - 12.0));
         self.header(ui, Rect::from_min_size(main.min, vec2(main.width() - 10.0, 49.0)), out);
         self.tools(ui, Rect::from_min_size(main.min + vec2(0.0, 68.0), vec2(main.width() - 9.0, 36.0)));
         let mut top = main.top() + 120.0;
@@ -477,7 +479,7 @@ impl Collection {
         let bottom = Rect::from_min_max(pos2(main.left(), main.bottom() - 40.0), main.max);
         self.list(ui, Rect::from_min_max(pos2(main.left(), top), pos2(main.right(), bottom.top())), thumbs, art, out);
         self.footer(ui, bottom);
-        self.side(ui, side, out);
+        self.side(ui, panel, side, out);
     }
 
     fn header(&mut self, ui: &mut Ui, r: Rect, out: &mut Vec<Action>) {
@@ -810,7 +812,7 @@ impl Collection {
         text_mid(ui, r.left_center(), &info, regular(13.0), SUB, right - r.left() - 8.0, Align::Min);
     }
 
-    fn side(&mut self, ui: &mut Ui, r: Rect, out: &mut Vec<Action>) {
+    fn side(&mut self, ui: &mut Ui, r: Rect, thumbnails: u32, out: &mut Vec<Action>) {
         ui.painter().rect_filled(r, 0.0, SIDE);
         ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0, Color32::from_rgb(0x2c, 0x32, 0x35)));
         let r = Rect::from_min_max(r.min + vec2(22.0, 23.0), r.max - vec2(17.0, 17.0));
@@ -862,7 +864,7 @@ impl Collection {
             ui.set_max_width(ui.available_width() - 4.0);
             let mut f = Flow::new(ui);
             match self.mode {
-                Mode::Create => self.options(&mut f, out),
+                Mode::Create => self.options(&mut f, thumbnails, out),
                 Mode::Copies => self.copies(&mut f, out),
                 Mode::Read => self.summary(&mut f, out),
             }
@@ -870,10 +872,17 @@ impl Collection {
         });
     }
 
-    fn options(&mut self, f: &mut Flow, out: &mut Vec<Action>) {
+    fn options(&mut self, f: &mut Flow, thumbnails: u32, out: &mut Vec<Action>) {
         let title = f.take(22.0);
         text(f.ui, title.min, COMPRESSION.s(), semibold(18.0), TEXT, f.w);
-        f.gap(19.0);
+        f.gap(13.0);
+        let r = f.take(32.0);
+        let names = [THUMBS_NONE, THUMBS_SMALL, THUMBS_MEDIUM, THUMBS_LARGE].map(|t| t.s());
+        let sizes: Vec<_> = THUMBNAIL_SIDES.into_iter().zip(names).collect();
+        out.extend(dropdown(f.ui, r, THUMBS.s(), semibold(13.0), &sizes, thumbnails).map(Action::Thumbnails));
+        f.gap(4.0);
+        f.text(THUMBS_TIP.s(), 12.0, SUB, 18.0);
+        f.rule(17.0);
         let any = self.items.iter().any(|p| p.jpeg());
         let r = f.take(20.0);
         toggle(f.ui, r, RECODE.s(), semibold(13.0), &mut self.recode, any);

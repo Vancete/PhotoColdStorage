@@ -63,13 +63,13 @@ fn inicio_ajustes_y_carpetas() {
     assert!(!t.has("Versión 999.0.0 disponible") && t.app().prefs.latest == "999.0.0");
     t.key(CTRL, Key::Comma);
     // Cerrar con la X descarta los cambios sin guardar.
-    t.click("Guardar miniaturas");
+    t.click("Recordar los archivos recientes");
     t.click("Cerrar   ·   Esc");
-    assert!(t.app().modal.is_none() && t.app().prefs.preview);
+    assert!(t.app().modal.is_none() && t.app().prefs.remember);
     t.click("Ajustes");
-    t.click("Guardar miniaturas");
+    t.click("Recordar los archivos recientes");
     t.click("Guardar ajustes");
-    assert!(t.app().modal.is_none() && !t.app().prefs.preview);
+    assert!(t.app().modal.is_none() && !t.app().prefs.remember);
     t.click("Compresión con pérdida");
     assert!(t.notice_text().contains("mismos metadatos"));
     t.key(NONE, Key::Escape);
@@ -317,6 +317,36 @@ fn crear_extraer_y_comparar() {
         t.click("Listo");
     }
     same(&out, &src);
+
+    // Cada tamaño de miniatura, elegido en el panel.
+    for (from, to, side) in [
+        ("Mediano (480p)", "Sin", 0),
+        ("Sin", "Pequeño (360p)", 360),
+        ("Pequeño (360p)", "Grande (720p)", 720),
+        ("Grande (720p)", "Mediano (480p)", 480),
+    ] {
+        t.answer(&src);
+        t.act(Action::PickSource { folder: true, fresh: true, copies: false });
+        t.click(from);
+        if side == 0 {
+            t.shot("miniaturas");
+        }
+        t.click(to);
+        assert!(t.app().prefs.thumbnails == side && t.has(to));
+        let file = root.at(&format!("miniaturas {side}.pcs"));
+        t.answer(&file);
+        t.click("Crear archivo (6)…");
+        t.click("Listo");
+        t.act(Action::Open(file, None));
+        let items = t.app().collection.as_ref().unwrap().items.clone();
+        let saved: Vec<_> = items.iter().filter_map(|p| p.preview.as_ref()).collect();
+        assert_eq!(saved.len(), if side == 0 { 0 } else { 5 });
+        // Las fotos miden de 1130 a 690 píxeles, y no se amplían.
+        for (i, b) in saved.into_iter().enumerate() {
+            let im = pcs_app::pixels::full(b).unwrap();
+            assert_eq!(im.width().max(im.height()), side.min(1130 - 110 * i as u32));
+        }
+    }
 
     // Copias sueltas y archivo recodificado. Lo extraído es idéntico a las copias.
     let copies = root.at("copias");

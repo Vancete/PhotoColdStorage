@@ -22,11 +22,17 @@ fn seconds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
     })
 }
 
+/// Lados mayores de las miniaturas que se pueden guardar, en píxeles. Con 0 no se guardan.
+pub const THUMBNAIL_SIDES: [u32; 4] = [0, 360, 480, 720];
+
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct Prefs {
     pub recent: Vec<Recent>,
-    pub preview: bool,
+    pub thumbnails: u32,
+    /// En la 0.7.0 solo se podían quitar.
+    #[serde(skip_serializing)]
+    pub preview: Option<bool>,
     pub remember: bool,
     pub ignore_archives: bool,
     pub threads: usize,
@@ -46,7 +52,8 @@ impl Default for Prefs {
     fn default() -> Self {
         Prefs {
             recent: vec![],
-            preview: true,
+            thumbnails: 480,
+            preview: None,
             remember: true,
             ignore_archives: true,
             threads: cores().min(16),
@@ -79,6 +86,11 @@ impl Prefs {
     pub fn read(file: &Path) -> Prefs {
         let mut p: Prefs = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         p.threads = p.threads.clamp(1, cores());
+        if p.preview.take() == Some(false) {
+            p.thumbnails = 0;
+        } else if !THUMBNAIL_SIDES.contains(&p.thumbnails) {
+            p.thumbnails = Prefs::default().thumbnails;
+        }
         p.recent.truncate(12);
         p.file = Some(file.to_owned());
         p
@@ -146,6 +158,15 @@ mod tests {
         assert_eq!(q, p);
         assert_eq!(q.lang(), Lang::It);
         assert_eq!(q.recent.len(), if cfg!(target_os = "linux") { 2 } else { 1 });
+        for (saved, side) in [
+            (r#"{"Preview":false}"#, 0),
+            (r#"{"Preview":true}"#, 480),
+            (r#"{"Thumbnails":720}"#, 720),
+            (r#"{"Thumbnails":500}"#, 480),
+        ] {
+            std::fs::write(&f, saved).unwrap();
+            assert_eq!(Prefs::read(&f).thumbnails, side, "{saved}");
+        }
         std::fs::write(&f, "{").unwrap();
         assert_eq!(Prefs::read(&f).threads, Prefs::default().threads);
         std::fs::remove_dir_all(&d).unwrap();

@@ -68,7 +68,7 @@ length and hash.
 The networks aren't stored in the archive: they are part of the program. Archives from 0.7.0 hold the hash of the ones they use, and maybe a copy, but the program only opens
 the networks it knows.
 
-Thumbnails are WebP, 480 pixels on the long side, and optional.
+Thumbnails are WebP and optional: 360, 480 or 720 pixels on the long side, about 10, 15 or 25 KB each. The console takes any size up to 4096.
 
 Each archive of a batch is a complete one. It also carries its number, the total, and a hash of the list of files and the settings, which is how
 an interrupted job is resumed.

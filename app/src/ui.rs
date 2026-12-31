@@ -195,6 +195,48 @@ impl<'a> Button<'a> {
     }
 }
 
+/// Etiqueta a la izquierda y lista desplegable a la derecha. Devuelve la opción que se elija.
+pub fn dropdown<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    r: Rect,
+    label: &str,
+    font: FontId,
+    options: &[(T, &str)],
+    chosen: T,
+) -> Option<T> {
+    let current = options.iter().find(|o| o.0 == chosen).map_or("", |o| o.1);
+    let mut b = Button { gap: 9.0, ..Button::new(current) }.pad(13.0, 6.0);
+    b.tail = Some(("chevron-down", 13.0));
+    let w = b.measure(ui).x;
+    text_mid(ui, r.left_center(), label, font, TEXT, r.width() - w - 8.0, Align::Min);
+    let resp = b.show(ui, Rect::from_min_max(pos2(r.right() - w, r.top()), r.max));
+    let popup = egui::Popup::menu(&resp).align(egui::RectAlign::BOTTOM_END).gap(5.0);
+    let frame = egui::Frame::NONE
+        .fill(Color32::from_rgb(0x27, 0x2d, 0x30))
+        .stroke(Stroke::new(1.0, Color32::from_rgb(0x3b, 0x43, 0x48)));
+    let mut picked = None;
+    popup.frame(frame.corner_radius(9).inner_margin(5).shadow(ui.visuals().popup_shadow)).show(|ui| {
+        let w = options.iter().map(|o| text_width(ui, o.1, semibold(13.0))).fold(0.0, f32::max) + 48.0;
+        for &(value, name) in options {
+            let (r, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
+            let on = value == chosen;
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, name));
+            if resp.hovered() || resp.has_focus() {
+                ui.painter().rect_filled(r, 6.0, alpha(255, 255, 255, 0x14));
+            }
+            text_mid(ui, pos2(r.left() + 10.0, r.center().y), name, regular(13.0), TEXT, w, Align::Min);
+            if on {
+                icons::paint(ui, ui.painter(), "check", pos2(r.right() - 16.0, r.center().y), 14.0, ACCENT);
+            }
+            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                picked = Some(value);
+                ui.close();
+            }
+        }
+    });
+    picked
+}
+
 /// Interruptor con su etiqueta a la izquierda. Devuelve la respuesta de toda la fila.
 pub fn toggle(ui: &mut Ui, rect: Rect, label: &str, font: FontId, on: &mut bool, enabled: bool) -> Response {
     let sense = if enabled { Sense::click() } else { Sense::hover() };
