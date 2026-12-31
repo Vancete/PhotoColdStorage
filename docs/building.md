@@ -24,7 +24,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1          # to dist\; -Tests a
 The installer is made with [Inno Setup 6](https://jrsoftware.org/isinfo.php) from what is in `dist`:
 
 ```powershell
-iscc /DAppVersion=0.7.0 packaging\windows\photocoldstorage.iss
+iscc /DAppVersion=0.7.1 packaging\windows\photocoldstorage.iss
 ```
 
 ## Mac
@@ -35,7 +35,7 @@ export MACOSX_DEPLOYMENT_TARGET=11.0
 cargo build --release -p photocoldstorage --target aarch64-apple-darwin
 cargo build --release -p photocoldstorage --target x86_64-apple-darwin
 python3 tools/notices.py dist/THIRD-PARTY.txt aarch64-apple-darwin x86_64-apple-darwin
-sh packaging/macos/build-app.sh 0.7.0 PhotoColdStorage      # the .dmg and the .zip
+sh packaging/macos/build-app.sh 0.7.1 PhotoColdStorage      # the .dmg and the .zip
 ```
 
 ## Releases

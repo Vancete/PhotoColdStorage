@@ -1,5 +1,5 @@
 ﻿; Inno Setup script for the Windows installer. Built by the release workflow, after build.ps1:
-;   iscc /DAppVersion=0.7.0 /DOutputName=photocoldstorage-v0.7.0-windows-x86_64-setup packaging\windows\photocoldstorage.iss
+;   iscc /DAppVersion=0.7.1 /DOutputName=photocoldstorage-v0.7.1-windows-x86_64-setup packaging\windows\photocoldstorage.iss
 ; Installs per user (no administrator rights needed) unless the user picks "all users".
 
 #ifndef AppVersion

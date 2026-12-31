@@ -26,7 +26,7 @@ file comes back identical, down to the last byte.
 
 It is meant for the photos you want to keep and seldom open: the trips, the weddings and the sessions that fill up a disk.
 
-**It is an early version** (0.7.0). It checks everything it writes, but keep another copy of your photos, as you should with any archive.
+**It is an early version** (0.7.1). It checks everything it writes, but keep another copy of your photos, as you should with any archive.
 
 ## What it does
 

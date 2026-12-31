@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "astra"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "blake3",
  "image",
@@ -2544,7 +2544,7 @@ dependencies = [
 
 [[package]]
 name = "photocoldstorage"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "astra",
  "base64",
