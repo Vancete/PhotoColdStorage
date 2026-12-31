@@ -51,6 +51,57 @@ pub fn decimal(s: String) -> String {
     }
 }
 
+/// Un tamaño escrito como lo hace el explorador de archivos del sistema, en el idioma en uso.
+pub fn size(n: u64) -> String {
+    size_in(n, cfg!(windows))
+}
+/// - Windows cuenta de 1024 en 1024 y corta en la tercera cifra, sin redondear: 1.055.746.396 son
+///   0,98 GB. Es lo que hace `StrFormatByteSizeW`.
+/// - El Finder cuenta de 1000 en 1000 y redondea: los KB, sin decimales; los MB, con uno, y a partir de
+///   ahí con dos, sin ceros al final. Es lo que hace `NSByteCountFormatter`.
+fn size_in(n: u64, windows: bool) -> String {
+    let step = if windows { 1024 } else { 1000 };
+    if n < step {
+        let word = match lang() {
+            Lang::Fr if n == 1 && !windows => "octet",
+            Lang::Fr => "octets",
+            Lang::De if windows => "Bytes",
+            Lang::De => "Byte",
+            Lang::It => "byte",
+            _ if n == 1 && !windows => "byte",
+            _ => "bytes",
+        };
+        return format!("{n}\u{a0}{word}");
+    }
+    let (mut unit, mut scale) = (0, step);
+    while n / scale >= 1000 {
+        (unit, scale) = (unit + 1, scale * step);
+    }
+    let decimals = match n / scale {
+        _ if !windows => unit.min(2),
+        0..=9 => 2,
+        10..=99 => 1,
+        _ => 0,
+    };
+    // Windows descarta lo que no llega a una unidad de las anteriores: 53,3002 MB los deja en 53,2.
+    let (n, scale) = if windows { (n / (scale / step), step) } else { (n, scale) };
+    // Con enteros: el corte y las mitades tienen que ser exactos.
+    let (ten, scale) = (10u128.pow(decimals as u32), scale as u128);
+    let (mut v, rest) = (n as u128 * ten / scale, n as u128 * ten % scale);
+    if !windows && (rest * 2 > scale || rest * 2 == scale && v % 2 == 1) {
+        v += 1;
+    }
+    let mut number = (v / ten).to_string();
+    if decimals > 0 {
+        number += &format!(".{:0decimals$}", v % ten);
+        if !windows {
+            number = number.trim_end_matches('0').trim_end_matches('.').to_owned();
+        }
+    }
+    let letter = if lang() == Lang::Fr { 'o' } else { 'B' };
+    format!("{}\u{a0}{}{letter}", decimal(number), ["K", "M", "G", "T", "P", "E"][unit])
+}
+
 /// Un texto en los cinco idiomas, en el orden de `LANGS`. `{0}`, `{1}`… son valores.
 #[derive(Clone, Copy)]
 pub struct Text(pub [&'static str; 5]);
@@ -217,6 +268,21 @@ mod tests {
         }
         assert!(n > 90, "{n}");
         assert!(missing.is_empty(), "sin traducir: {missing:#?}");
+    }
+    #[test]
+    fn tamanos() {
+        let show = |n| [true, false].map(|windows| size_in(n, windows).replace('\u{a0}', " "));
+        assert_eq!(show(0), ["0 bytes", "0 bytes"]);
+        assert_eq!(show(1), ["1 bytes", "1 byte"]);
+        assert_eq!(show(1010), ["1010 bytes", "1 KB"]);
+        assert_eq!(show(532_100), ["519 KB", "532 KB"]);
+        assert_eq!(show(1_250_000), ["1,19 MB", "1,2 MB"]);
+        assert_eq!(show(11_990_000), ["11,4 MB", "12 MB"]);
+        assert_eq!(show(55_889_317), ["53,2 MB", "55,9 MB"]);
+        assert_eq!(show(934_101_405), ["890 MB", "934,1 MB"]);
+        assert_eq!(show(1_055_746_396), ["0,98 GB", "1,06 GB"]);
+        assert_eq!(show(2_259_036_693), ["2,10 GB", "2,26 GB"]);
+        assert_eq!(show(u64::MAX), ["15,9 EB", "18,45 EB"]);
     }
     #[test]
     fn mismos_huecos_en_cada_idioma() {

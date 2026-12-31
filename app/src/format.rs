@@ -1,5 +1,6 @@
 //! Números, tamaños, fechas y tiempos con la escritura de cada idioma.
 use crate::i18n::{lang, Lang, Noun, TODAY};
+pub use astra::lang::size as bytes;
 use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 use std::time::Duration;
 
@@ -37,16 +38,6 @@ pub fn int(n: u64) -> String {
 pub fn count(n: u64, noun: Noun) -> String {
     let single = if lang() == Lang::Fr { n < 2 } else { n == 1 };
     if single { noun.0 } else { noun.1 }.f(&[&int(n)])
-}
-pub fn bytes(n: u64) -> String {
-    const UNITS: [&str; 6] = ["B", "KB", "MB", "GB", "TB", "PB"];
-    let (mut i, mut v) = (0, n as f64);
-    while v >= 1000.0 && i < UNITS.len() - 1 {
-        v /= 1000.0;
-        i += 1;
-    }
-    let decimals = if i == 0 || v >= 100.0 { 0 } else { 1 + (v < 10.0) as usize };
-    format!("{}\u{a0}{}", number(v, decimals), UNITS[i])
 }
 /// Porcentaje de una fracción.
 pub fn percent(v: f64, decimals: usize) -> String {
@@ -131,17 +122,61 @@ mod tests {
         );
         assert_eq!(show(-0.04, 1)[0], "0.0");
         set(Lang::Es);
-        assert_eq!(bytes(999), "999\u{a0}B");
-        assert_eq!(bytes(11_700_000), "11,7\u{a0}MB");
-        assert_eq!(bytes(5_820_000), "5,82\u{a0}MB");
-        assert_eq!(bytes(532_100), "532\u{a0}KB");
         assert_eq!(ratio(251, 1000), "25,1\u{a0}%");
         assert_eq!(count(1, FILES), "1 archivo");
         assert_eq!(count(20_000, FILES), "20.000 archivos");
         set(Lang::Fr);
         assert_eq!(count(0, FILES), "0 fichier");
+        assert_eq!(bytes(12), "12\u{a0}octets");
+        assert_eq!(bytes(2_259_036_693), if cfg!(windows) { "2,10\u{a0}Go" } else { "2,26\u{a0}Go" });
         assert_eq!(clock(Duration::from_secs(3725)), "1:02:05");
         set(Lang::En);
         assert_eq!(elapsed(Duration::from_millis(12_340)), "12.3 s");
+    }
+
+    /// Tamaños en los límites de cada unidad y otros repartidos por todas.
+    fn sizes() -> Vec<u64> {
+        let mut v = vec![0, 1, 74_002, 913_385_480, 934_101_405, 1_055_746_396, 2_259_036_693, 3_124_336_870];
+        for unit in (0..5).flat_map(|i| [1000u64.pow(i), 1024u64.pow(i)]) {
+            for n in [1, 2, 10, 100, 999, 1000, 1023] {
+                v.extend([unit * n, unit * n + unit / 200, (unit * n).saturating_sub(1)]);
+            }
+        }
+        v.extend((0..4000u64).map(|i| i.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (14 + i % 50)));
+        v
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn tamanos_como_el_explorador() {
+        let _one = crate::test_lock();
+        set(Lang::En);
+        for n in sizes() {
+            let mut b = [0u16; 64];
+            unsafe { windows::Win32::UI::Shell::StrFormatByteSizeW(n as i64, &mut b) };
+            let shell = String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap()]);
+            // Según el sistema, con coma.
+            assert_eq!(bytes(n).replace('\u{a0}', " "), shell.replace(',', "."), "{n}");
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn tamanos_como_el_finder() {
+        let _one = crate::test_lock();
+        set(Lang::En);
+        // Sin el cero, que se escribe con letra, ni los que al redondear cambian de unidad.
+        let mut v = sizes();
+        v.retain(|n| *n > 0 && !bytes(*n).starts_with("1000"));
+        let script = format!(
+            "{v:?}.map(n => ObjC.unwrap($.NSByteCountFormatter.stringFromByteCountCountStyle(n, 0))).join('\\n')"
+        );
+        let out = std::process::Command::new("osascript").args(["-l", "JavaScript", "-e", &script]).output().unwrap();
+        let out = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(out.lines().count(), v.len());
+        for (n, finder) in v.iter().zip(out.lines()) {
+            let plain = |s: &str| s.replace(',', ".").split_whitespace().collect::<String>();
+            assert_eq!(plain(&bytes(*n)), plain(finder), "{n}");
+        }
     }
 }

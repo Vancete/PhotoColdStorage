@@ -538,16 +538,15 @@ pub fn preview_with_password(arc: &Path, dest: &Path, o: &Opts, password: Option
             None => format!("<i>{}</i>", esc(n.rsplit_once('.').map_or("?", |x| x.1))),
         };
         body += &format!(
-            "<figure>{pic}<figcaption><b>{}</b><span data-t=\"{}\">{:.1} MB</span></figcaption></figure>\n",
+            "<figure>{pic}<figcaption><b>{}</b><span data-t=\"{}\">{}</span></figcaption></figure>\n",
             esc(n),
             e.mtime / 1_000_000,
-            e.size as f64 / 1e6
+            lang::size(e.size)
         );
     }
     let name = arc.file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
     let orig: u64 = a.ent.iter().map(|e| e.source.map_or(e.size, |s| s.0)).sum();
-    let mega = |b: u64| lang::decimal(format!("{:.1} MB", b as f64 / 1e6));
-    let summary = GALLERY[0].f(&[&a.ent.len().to_string(), &mega(orig), &mega(a.total)]);
+    let summary = GALLERY[0].f(&[&a.ent.len().to_string(), &lang::size(orig), &lang::size(a.total)]);
     let mut html = include_str!("galeria.html")
         .replace("{{icono}}", &mini::base64(include_bytes!("../app/assets/images/app.png")))
         .replace("{{idioma}}", lang::code())
