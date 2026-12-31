@@ -69,7 +69,7 @@ It is meant for the photos you want to keep and seldom open: the trips, the wedd
 
 | | Lossless | With Re-encode | Time, lossless |
 | --- | --- | --- | --- |
-| **Fast** | 638 MB · 29 % smaller | 313 MB · 65 % smaller | 9 seconds |
+| **Fast** | 638 MB · 29 % smaller | 322 MB · 64 % smaller | 9 seconds |
 | **Balanced** | 643 MB · 28 % smaller | 325 MB · 64 % smaller | 2 minutes |
 | **Maximum** | 642 MB · 29 % smaller | 325 MB · 64 % smaller | 2 and a half minutes |
 

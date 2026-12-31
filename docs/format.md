@@ -43,7 +43,9 @@ The arithmetic gives the same results on every processor. There are versions for
 It is the only option with loss. If every quantization step in the photo is five or less, the copy uses a step of five for all frequencies; otherwise, it uses the
 standard tables at quality 95, never finer than the photo's own. It works on the coefficients, without decoding the
 picture, and running it again on a copy changes nothing. In the Fast profile, the photos of the first kind use a step of four instead, and the values just below a level
-go down to the previous one, starting with those that save the most space, until the error of the whole photo is the same as with a step of five. Resolution, chroma subsampling, EXIF, XMP, ICC profile, maker notes and the camera's thumbnail are
+go down to the previous one, starting with those that save the most space, until the error of the whole photo is the same as with a step of five. To keep the grain, a smooth
+block can't lose energy this way; the more detail a block has, the more it can lose. If rounding alone leaves the brightness of a block with less than 80 % of its energy, the values
+halfway between two levels go up instead of down, which doesn't change the error. Resolution, chroma subsampling, EXIF, XMP, ICC profile, maker notes and the camera's thumbnail are
 kept. If the copy isn't smaller, or the JPEG isn't compatible, the file stays as it was. The archive records the hash and the size of the original
 too, to be able to identify it.
 

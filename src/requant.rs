@@ -210,16 +210,26 @@ fn surroundings(rows: [&[u8]; 3], c: usize) -> [u8; 64] {
     out
 }
 
-/// Coeficientes que se pueden bajar, con su ahorro, y margen de error que queda por gastar.
+/// Energia del bloque, en unidades reales al cuadrado, a partir de la cual el detalle disimula que se
+/// pierda la mitad. Equivale a unas 4,5 unidades de desviacion.
+const DETAIL: i64 = 64 * 20;
+
+/// Coeficientes que se pueden bajar, con su ahorro, los que hay que subir y margen de error por gastar.
 #[derive(Default)]
 struct Choice {
     place: Vec<u32>,
     saving: Vec<u8>,
+    raise: Vec<u32>,
     room: i64,
 }
 
+/// Recorre un componente y decide, bloque a bloque, que valores se pueden bajar sin quitarle el grano.
+///
+/// Un bloque liso debe conservar su energia: solo se bajan valores si el redondeo la habia aumentado. Con
+/// detalle puede perder una parte creciente, que ahi no se aprecia. En el brillo (`grain`), si el redondeo
+/// deja menos del 80 %, se suben valores a medio camino entre dos niveles, que no cambian el error.
 #[inline(always)]
-fn survey(coeffs: &[i16], width: usize, old: &[u16; 64]) -> Choice {
+fn survey(coeffs: &[i16], width: usize, old: &[u16; 64], grain: bool) -> Choice {
     let line = width * 64;
     let height = coeffs.len() / line;
     let mut rows: [Vec<u8>; 3] = std::array::from_fn(|_| vec![0; line + 128]);
@@ -230,32 +240,84 @@ fn survey(coeffs: &[i16], width: usize, old: &[u16; 64]) -> Choice {
     for y in 0..height {
         magnitudes(row((y + 1).min(height - 1)), old, &mut rows[2]);
         for (c, b) in row(y).as_chunks::<64>().0.iter().enumerate() {
-            let (mut up, mut spent) = ([0u8; 64], 0i32);
+            let (mut above, mut half) = ([0u8; 64], [0u8; 64]);
+            let (mut spent, mut energy, mut extra) = (0i32, 0i64, 0i64);
             for k in 0..64 {
                 let v = b[k].unsigned_abs() * old[k];
                 // Un paso que ya era de cinco no cambia.
-                let live = i32::from(old[k] < EVEN);
+                let live = old[k] < EVEN;
                 let (r, f) = (i32::from(v % EVEN), i32::from(v % FINE));
-                let (r, f) = (r.min(5 - r), f.min(4 - f));
-                spent += live * (r * r - f * f);
-                up[k] = (v % FINE == FINE - 1 && old[k] < EVEN) as u8;
+                let (r, n) = (r.min(5 - r), f.min(4 - f));
+                spent += i32::from(live) * (r * r - n * n);
+                above[k] = (live && f == 3) as u8;
+                half[k] = (live && f == 2) as u8;
+                // Cambio de energia al redondear: de v a v+1, o a v-f.
+                let (v, d) = (i64::from(v), i64::from(live) * i64::from(if f == 3 { 1 } else { -f }));
+                let ac = i64::from(k != 0);
+                energy += ac * v * v;
+                extra += ac * d * (2 * v + d);
             }
-            up[0] = 0;
             found.room += i64::from(spent);
-            let mut mask = 0u64;
-            for (k, u) in up.iter().enumerate() {
-                mask |= u64::from(*u) << k;
+            let bits = |t: &[u8; 64]| t.iter().enumerate().skip(1).fold(0u64, |m, (k, u)| m | u64::from(*u) << k);
+            let at = (y * width + c) * 64;
+            let (mut up, mut tie) = (bits(&above), bits(&half));
+            // Energia que puede perder todavia y la que falta para llegar al 80 %.
+            let mut left = extra + energy - energy * DETAIL / (energy + DETAIL);
+            let mut lack = -extra - energy / 5;
+            // Bajar un valor quita al menos 16 y se admite si queda margen para la mitad.
+            if left < 8 {
+                up = 0;
             }
-            if mask == 0 {
+            if !grain || lack < 8 {
+                tie = 0;
+            }
+            if up | tie == 0 {
                 continue;
             }
             let near = surroundings([&rows[0], &rows[1], &rows[2]], c);
-            while mask != 0 {
-                let k = mask.trailing_zeros() as usize;
-                mask &= mask - 1;
-                let low = b[k].unsigned_abs() * old[k] >= FINE;
-                found.place.push(((y * width + c) * 64 + k) as u32);
-                found.saving.push(SAVING[usize::from(low)][usize::from(near[k])]);
+            // Ahorro y posicion en un solo numero, para ordenarlos juntos.
+            let list = |mut mask: u64, order: &mut [u16; 64]| {
+                let mut n = 0;
+                while mask != 0 {
+                    let k = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
+                    let low = b[k].unsigned_abs() * old[k] >= FINE;
+                    order[n] = u16::from(SAVING[usize::from(low)][usize::from(near[k])]) << 8 | k as u16;
+                    n += 1;
+                }
+                n
+            };
+            let mut order = [0u16; 64];
+            if tie != 0 {
+                let n = list(tie, &mut order);
+                order[..n].sort_unstable();
+                for o in &order[..n] {
+                    let k = usize::from(o & 63);
+                    // De v-2 a v+2.
+                    let gain = 8 * i64::from(b[k].unsigned_abs() * old[k]);
+                    if 2 * lack < gain {
+                        break;
+                    }
+                    lack -= gain;
+                    found.raise.push((at + k) as u32);
+                }
+            }
+            if up != 0 {
+                let n = list(up, &mut order);
+                for o in &mut order[..n] {
+                    *o ^= 0xff00;
+                }
+                order[..n].sort_unstable();
+                for o in &order[..n] {
+                    let k = usize::from(o & 63);
+                    // De v+1 a v-3.
+                    let loss = 8 * i64::from(b[k].unsigned_abs() * old[k]) - 8;
+                    if 2 * left >= loss {
+                        left -= loss;
+                        found.place.push((at + k) as u32);
+                        found.saving.push(!(o >> 8) as u8);
+                    }
+                }
             }
         }
         rows.rotate_left(1);
@@ -263,23 +325,28 @@ fn survey(coeffs: &[i16], width: usize, old: &[u16; 64]) -> Choice {
     found
 }
 
-/// Pasa un componente al paso `FINE`. Los valores que quedan justo por debajo de un nivel se bajan al
-/// anterior, empezando por los que mas bits ahorran, hasta igualar el error de las copias normales.
-fn thrift(coeffs: &mut [i16], width: usize, old: &[u16; 64], new: &[u16; 64]) {
+/// Pasa un componente al paso `FINE`. De los valores que quedan justo por debajo de un nivel y se pueden
+/// bajar, baja primero los que mas bits ahorran, hasta igualar el error de las copias normales.
+fn thrift(coeffs: &mut [i16], width: usize, old: &[u16; 64], new: &[u16; 64], grain: bool) {
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2")]
-    unsafe fn wide(coeffs: &[i16], width: usize, old: &[u16; 64]) -> Choice {
-        survey(coeffs, width, old)
+    unsafe fn wide(coeffs: &[i16], width: usize, old: &[u16; 64], grain: bool) -> Choice {
+        survey(coeffs, width, old, grain)
     }
     #[cfg(target_arch = "x86_64")]
     let found = if crate::simd::detect() != crate::simd::Isa::Scalar && is_x86_feature_detected!("avx2") {
-        unsafe { wide(coeffs, width, old) }
+        unsafe { wide(coeffs, width, old, grain) }
     } else {
-        survey(coeffs, width, old)
+        survey(coeffs, width, old, grain)
     };
     #[cfg(not(target_arch = "x86_64"))]
-    let found = survey(coeffs, width, old);
+    let found = survey(coeffs, width, old, grain);
+    // Los valores que suben pueden valer cero tras redondear: el signo se toma antes.
+    let raise: Vec<i16> = found.raise.iter().map(|&i| coeffs[i as usize].signum()).collect();
     Scale::new(*old, *new).apply(coeffs);
+    for (&i, s) in found.raise.iter().zip(raise) {
+        coeffs[i as usize] += s;
+    }
     let mut count = [0i64; 256];
     for &s in &found.saving {
         count[usize::from(s)] += 1;
@@ -401,14 +468,14 @@ fn recode(b: &[u8], thrifty: bool) -> Option<Vec<u8>> {
         }
         i += 2 + n;
     }
-    for c in &mut j.frame.comps {
+    for (i, c) in j.frame.comps.iter_mut().enumerate() {
         let (a, z) = (j.frame.qt[c.tq], new[c.tq]);
         if a == z {
             continue;
         }
         // Mas alla de 13 bits el valor no cabe en un JPEG de 8 bits por muestra.
         if thrifty && fine && c.coefs.iter().all(|x| x.unsigned_abs() < 8192) {
-            thrift(&mut c.coefs, c.bw, &a, &z);
+            thrift(&mut c.coefs, c.bw, &a, &z, i == 0);
         } else {
             Scale::new(a, z).apply(&mut c.coefs);
         }
@@ -499,6 +566,32 @@ mod tests {
         // Un solo paso mayor basta para seguir la tabla estandar.
         let mixed = convert(&encode(97)).unwrap();
         assert_eq!(tables(&frame(&mixed)), Tables::Standard95);
+    }
+
+    /// En una zona lisa las copias de Rapida conservan casi toda la energia del grano.
+    #[test]
+    fn thrifty_copies_keep_the_grain() {
+        let mut s = 11u32;
+        // Cuanto mas detalle, mas puede perder: la varianza de cada caso es 2,5, 5,8 y 13,3.
+        for (spread, least) in [(4, 0.78), (6, 0.76), (9, 0.6)] {
+            let image = image::GrayImage::from_fn(512, 512, |_, _| {
+                let mut one = || {
+                    s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (s >> 16) % spread
+                };
+                image::Luma([(120 + one() + one()) as u8])
+            });
+            let mut b = vec![];
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut b, 100).encode_image(&image).unwrap();
+            let energy = |b: &[u8]| -> f64 {
+                let f = jpeg::parse(b).unwrap().frame;
+                let (c, q) = (&f.comps[0], &f.qt[f.comps[0].tq]);
+                let each = c.coefs.iter().enumerate().filter(|(i, _)| i % 64 != 0);
+                each.map(|(i, &v)| (f64::from(v) * f64::from(q[i % 64])).powi(2)).sum()
+            };
+            let kept = energy(&convert_thrifty(&b).unwrap()) / energy(&b);
+            assert!((least..1.1).contains(&kept), "{spread}: {kept}");
+        }
     }
 
     /// Las copias de Rapida tienen el mismo error que las normales y ocupan menos.
