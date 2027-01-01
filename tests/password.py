@@ -24,12 +24,10 @@ def main(root):
     image(950,620).save(photo, quality=100)
     noise = src / "Aleatorio.bin"
     noise.write_bytes(os.urandom(880000))
-    for mode in ("rapid", "balanced", "dense"):
+    for mode, extra in (("exacto", []), ("recodificado", ["--q95"])):
         plain = root / (mode + "-libre.pcs")
         vault = root / (mode + ".pcs")
-        flags = ["--profile", mode, "-t", "1"]
-        if mode == "dense":
-            flags.append("--q95")
+        flags = ["-t", "1", *extra]
         run("a", plain, src, *flags, password=None)
         stats = run("a", vault, src, *flags, "--verify")[-1]
         data = vault.read_bytes()
@@ -46,7 +44,7 @@ def main(root):
         run("x", vault, output, "--only", str(index+1))
         assert not list(output.rglob(noise.name))
         copy = next(output.rglob(photo.name)).read_bytes()
-        if mode == "dense":
+        if extra:
             assert len(copy) < photo.stat().st_size
         else:
             assert copy == photo.read_bytes()
@@ -65,7 +63,7 @@ def main(root):
     run("c", bad, success=False)
     run("a", root / "vacio.pcs", src, password="", success=False)
     folder = root / "lotes"
-    flags = ["lotes",folder,src,"--batch","1","--resume","--profile","rapid"]
+    flags = ["lotes",folder,src,"--batch","1","--resume"]
     run(*flags)
     assert run(*flags)[-1]["existing"] == 2
     run(*flags, password="otra", success=False)

@@ -59,7 +59,7 @@ def different_images(count):
         yield buf.getvalue()
 
 
-def suite(cli, directory, count, profile, distinct):
+def suite(cli, directory, count, distinct):
     def run(*args, expected=0):
         proc = subprocess.run([cli, *args, "--json"], capture_output=True, timeout=600)
         assert proc.returncode == expected, (proc.returncode, proc.stderr[-500:], proc.stdout[-500:])
@@ -98,9 +98,9 @@ def suite(cli, directory, count, profile, distinct):
     if distinct:
         print(f"{count} JPEG con valores RGB diferentes en {1 + (count - 1) // 100} carpetas", flush=True)
     t0 = time.perf_counter()
-    measured = run("medir", src, "--profile", profile, "-t", "8")[-1]
+    measured = run("medir", src, "-t", "8")[-1]
     assert not archive.exists() and set(directory.iterdir()) == {src}
-    packed = run("a", archive, src, "--profile", profile, "-t", "8")[-1]
+    packed = run("a", archive, src, "-t", "8")[-1]
     assert abs(packed["packed"] - measured["packed"]) < 65536
     assert packed["size"] == measured["size"]
     assert packed["event"] == "done" and packed["files"] == count + 2
@@ -162,9 +162,8 @@ if __name__ == "__main__":
     parser.add_argument("cli", type=Path)
     parser.add_argument("--count", type=int, default=5000)
     parser.add_argument("--distinct", action="store_true", help="Usar fotos de píxeles distintos, incluidos JPEG progresivos")
-    parser.add_argument("--profile", choices=["rapid","balanced","dense"], default="rapid")
     args = parser.parse_args()
     if args.count < 1:
         parser.error("--count debe ser positivo")
     with TemporaryDirectory(prefix="astra-volumen-") as tmp:
-        suite(args.cli.resolve(), Path(tmp), args.count, args.profile, args.distinct)
+        suite(args.cli.resolve(), Path(tmp), args.count, args.distinct)
