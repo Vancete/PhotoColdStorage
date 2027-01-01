@@ -88,7 +88,7 @@ fn size_in(n: u64, windows: bool) -> String {
     // Con enteros: el corte y las mitades tienen que ser exactos.
     let (ten, scale) = (10u128.pow(decimals as u32), scale as u128);
     let (mut v, rest) = (n as u128 * ten / scale, n as u128 * ten % scale);
-    if !windows && (rest * 2 > scale || rest * 2 == scale && v % 2 == 1) {
+    if !windows && rest * 2 >= scale {
         v += 1;
     }
     let mut number = (v / ten).to_string();
@@ -276,11 +276,12 @@ mod tests {
         assert_eq!(show(1), ["1 bytes", "1 byte"]);
         assert_eq!(show(1010), ["1010 bytes", "1 KB"]);
         assert_eq!(show(532_100), ["519 KB", "532 KB"]);
-        assert_eq!(show(1_250_000), ["1,19 MB", "1,2 MB"]);
+        assert_eq!(show(1_250_000), ["1,19 MB", "1,3 MB"]);
         assert_eq!(show(11_990_000), ["11,4 MB", "12 MB"]);
         assert_eq!(show(55_889_317), ["53,2 MB", "55,9 MB"]);
         assert_eq!(show(934_101_405), ["890 MB", "934,1 MB"]);
         assert_eq!(show(1_055_746_396), ["0,98 GB", "1,06 GB"]);
+        assert_eq!(show(1_005_000_000), ["958 MB", "1,01 GB"]);
         assert_eq!(show(2_259_036_693), ["2,10 GB", "2,26 GB"]);
         assert_eq!(show(u64::MAX), ["15,9 EB", "18,45 EB"]);
     }

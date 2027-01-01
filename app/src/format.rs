@@ -142,6 +142,8 @@ mod tests {
                 v.extend([unit * n, unit * n + unit / 200, (unit * n).saturating_sub(1)]);
             }
         }
+        // Justo a la mitad entre dos valores.
+        v.extend([1_500, 2_500, 74_500, 1_250_000, 1_350_000, 12_050_000, 1_015_000_000, 2_125_000_000]);
         v.extend((0..4000u64).map(|i| i.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (14 + i % 50)));
         v
     }
@@ -174,9 +176,9 @@ mod tests {
         let out = std::process::Command::new("osascript").args(["-l", "JavaScript", "-e", &script]).output().unwrap();
         let out = String::from_utf8(out.stdout).unwrap();
         assert_eq!(out.lines().count(), v.len());
-        for (n, finder) in v.iter().zip(out.lines()) {
-            let plain = |s: &str| s.replace(',', ".").split_whitespace().collect::<String>();
-            assert_eq!(plain(&bytes(*n)), plain(finder), "{n}");
-        }
+        let plain = |s: &str| s.replace(',', ".").split_whitespace().collect::<String>();
+        let all = v.iter().zip(out.lines()).map(|(n, finder)| (n, plain(&bytes(*n)), plain(finder)));
+        let wrong: Vec<_> = all.filter(|(_, ours, finder)| ours != finder).collect();
+        assert!(wrong.is_empty(), "{} de {}: {:?}", wrong.len(), v.len(), &wrong[..wrong.len().min(60)]);
     }
 }
